@@ -1,0 +1,11 @@
+﻿__pycache__/
+*.pyc
+*.zip
+*.pt
+*.csv
+_*.py
+*.txt
+olymp_tb/
+interlude_db.json
+olymp_classes.json
+Formulas.java

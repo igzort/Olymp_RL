@@ -1,0 +1,1687 @@
+import math, random, json, os
+import torch
+import numpy as np
+import gymnasium as gym
+from gymnasium import spaces
+from sb3_contrib import MaskablePPO
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(_HERE, "olymp_full.json"), encoding="utf-8") as _f:
+    _OLYMP_DB = json.load(_f)
+OLY_CLASSES = _OLYMP_DB["classes"]       # 31 полных профилей классов
+OLY_BUFF_POOL = _OLYMP_DB["oly_buff_pool"]  # 13 баффов пула Олимпиады
+BUFF_IDS = list(OLY_BUFF_POOL.keys())    # порядок драфта: индекс 0..12
+
+MAX_SK, R_A, R_COL, DT, MAX_STEPS = 64, 600.0, 40.0, 100.0, 1800
+HP_REGENERATE_PERIOD = 3000.0  # мс — период регенерации HP/MP/CP (как в Formulas.java)
+DRAFT_STEPS = 9
+DRAFT_ACTION_OFFSET = 10 + MAX_SK        # 74; действие драфта = DRAFT_ACTION_OFFSET + b_idx
+# --- фазы раунда (олимпиада) ---
+DRAFT_MS = 15000.0      # драфт НПЦ/ЛС-баффов: 0.0–15.0 сек
+PREP_MS = 30000.0       # самоподготовка: 15.0–30.0 сек (ворота закрыты, нет движения/атак)
+ROUND_MS = 180000.0     # полная длительность раунда: 180.0 сек (MAX_STEPS * DT)
+DRAFT_INTERVAL_MS = DRAFT_MS / DRAFT_STEPS           # ~1666.7 мс между выборами баффа
+DRAFT_TICK_INTERVAL = max(1, int(round(DRAFT_INTERVAL_MS / DT)))  # в тиках среды (DT = 100 мс)
+
+# --- фиксированный спавн бойцов внутри круглой арены (R_A = 600) ---
+SPAWN_POS_AGENT = (500.0, 0.0)       # фиксированный спавн правого бойца (+500, 0)
+SPAWN_POS_ENEMY = (-500.0, 0.0)      # фиксированный спавн левого бойца (-500, 0)
+NPC_POS_AGENT = (700.0, 0.0)         # НПЦ-менеджер правого бойца (баффы на preparación)
+NPC_POS_ENEMY = (-700.0, 0.0)        # НПЦ-менеджер левого бойца (баффы на preparación)
+NPC_BUFF_MAX = 5                     # максимум баффов у НПЦ
+NPC_BUFF_DIST = 120.0                # дистанция до НПЦ для взятия баффа
+NPC_BUFF_REWARD = 0.15               # награда за один взятый у НПЦ бафф
+
+CHARGE_BUILD_SKILLS = {
+    "Raging Force", "Sonic Rage", "Sonic Focus", "Focus Force",
+    "Focus Sonic Mastery", "Focus Force Mastery",
+}  # навыки накопления зарядов Тира/Глада (потолок 7)
+CHARGE_STRIKE_SKILLS = {
+    "Triple Sonic Slash", "Sonic Blaster", "Sonic Buster", "Sonic Storm",
+    "Force Blaster", "Force Buster", "Force Storm",
+    "Hurricane Assault", "Burning Fist", "Punch of Doom",
+}  # ударные навыки с зарядами: тратят 2 заряда и +15% урона за потраченный заряд
+
+ARCHETYPE_PRIO = {
+    "WARRIOR": [8, 5, 1, 0, 3, 12],      # Might, Haste, Shield, Wind Walk, Blessed Body, Concentration
+    "TANK":    [1, 3, 5, 0, 12, 2],      # Shield, Blessed Body, Haste, Wind Walk, Concentration, Magic Barrier
+    "ARCHER":  [5, 8, 0, 1, 11, 10],     # Haste, Might, Wind Walk, Shield, Death Whisper, Focus
+    "MAGE":    [6, 7, 2, 4, 0, 10],      # Acumen, Empower, Magic Barrier, Blessed Soul, Wind Walk, Focus
+}
+
+COLS = [(150.0, 0.0), (-150.0, 0.0)]
+DIRS = [(0,0),(0,1),(0.707,0.707),(1,0),(0.707,-0.707),(0,-1),(-0.707,-0.707),(-1,0),(-0.707,0.707)]
+
+TOGGLE_NAMES = ("Arcane Wisdom", "Arcane Power", "Vicious Stance", "Transfer Pain", "Parry Stance", "Fortitude", "Defense Aura", "Guard Stance", "Riposte Stance", "Focus Skill Mastery", "Accuracy", "Soul Guard", "War Frenzy", "Fist Fury", "Polearm Accuracy", "Holy Blade", "Shield Fortress", "Holy Armor", "Dark Weapon")
+
+
+def _resolve_power(power):
+    """Безопасно разворачивает power: список/словарь -> последнее числовое значение."""
+    if isinstance(power, (list, tuple)):
+        for v in reversed(power):
+            if isinstance(v, (int, float)):
+                return float(v)
+        return 0.0
+    if isinstance(power, dict):
+        for v in reversed(list(power.values())):
+            if isinstance(v, (int, float)):
+                return float(v)
+        return 0.0
+    try:
+        return float(power or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+class Unit:
+    def __init__(self, name, x, y):
+        cdata = None
+        for c in OLY_CLASSES.values():
+            if c["name"] == name:
+                cdata = c
+                break
+        if cdata is None:
+            raise ValueError("unknown class: %s" % name)
+        st = cdata["unbuffed_stats"]
+        self.name, self.x, self.y = name, x, y
+        self.archetype = cdata.get("archetype", "")
+        self.max_hp = float(st["HP"])
+        self.max_mp = float(st["MP"])
+        self.max_cp = float(st["CP"])
+        self.hp, self.mp, self.cp = self.max_hp, self.max_mp, self.max_cp
+        self.p_atk = float(st["PATK"])
+        self.m_atk = float(st["MATK"])
+        self.p_def = float(st["PDEF"])
+        self.m_def = float(st["MDEF"])
+        self.speed = float(st["MOVESP"])
+        self.atk_spd = float(st["PATKSPD"])
+        self.m_atk_spd = float(st["MATKSPD"])
+        self.base_atk_spd = self.atk_spd
+        self.base_m_atk_spd = self.m_atk_spd
+        wk = cdata.get("equipment", {}).get("weaponKind", "")
+        self.auto_range = 400.0 if wk == "BOW" else 200.0
+        self.skills = [dict(s) for s in cdata["skills"]]   # своя копия (тайминги пересчитываются после драфта)
+        self.cd = [0.0] * len(self.skills)
+        self.auto_cd = 0.0
+        self.auto_attacking = False
+        self.atk_cd = 0.0
+        self.cast = None
+        self.stun = self.root = self.silence = self.ud = self.gloom = self.slow = self.tp = 0.0
+        self.fear = self.anchor = 0.0
+        self.mentalRes = 0.0
+        self.dash = self.ue = self.zealot = self.frenzy = self.angelic = self.mirage = 0.0
+        self.pet_hp = self.pet_cd = self.pet_x = self.pet_y = 0.0
+        self.pet_corpse = False
+        self.step_bonus = 0.0
+        self.active_buffs = {}       # {skill_name: remaining_ms}
+        self.active_buff_mods = {}   # {skill_name: [(stat, op, val), ...]} for rollback
+        self.active_debuffs = {}     # {skill_name: remaining_ms} антиспам повторного каста дебаффа
+        self.active_toggles = set()  # активированные тоггл-скиллы
+        self.active_cubics = set()   # уже вызванные в бою кубики (запрет повторного призыва)
+        self.toggle_mods = {}        # {skill_name: [(stat, op, val), ...]} стат-модификаторы тогглов для отката
+        self.toggle_cd = {}          # {skill_name: remaining_ms} антиспам-пауза 3.0 сек на включение/выключение
+        self.charges = 0             # заряды для Тира/Глада (потолок 7)
+        self.pet_max_hp = self.pet_patk = self.pet_spd = self.pet_atk_cd = 0.0
+        self.facing = 0.0
+        self.rad = 24.0
+        self.cid = int(cdata.get("classId", cdata.get("class_id", 0)) or 0)
+        self.level = 76
+        self.base_hp_regen = float(cdata.get("baseHpRegen", 4.0))   # HP за 3000 мс
+        self.base_mp_regen = float(cdata.get("baseMpRegen", 3.0))   # MP за 3000 мс
+        self.base_cp_regen = float(cdata.get("baseCpRegen", 5.0))   # CP за 3000 мс
+        self.regen_timer = 0.0                                      # накопление до HP_REGENERATE_PERIOD
+        self.sitting = False                                        # флаг сидения (Relax и т.п.)
+        self._moving = False                                        # флаг движения в текущем тике
+        self.damage_dealt = 0.0
+        self.mp_spent = 0.0
+        self.healed = 0.0
+        self.skills_used = 0
+        self.drafted_buffs = []
+        self.alive = True
+        self.last_attacks = []   # последние до 4 автоатак (вкл. урон саммона)
+        self.last_heals = []     # последние до 4 хилов
+
+        # --- статы из unbuffed_stats для формул шансов (calcCrit/calcMCrit/calcAtkBreak/calcHitMiss/calcShldUse) ---
+        self.wit = float(st.get("WIT", 1))
+        self.dex = float(st.get("DEX", 1))
+        self.str = float(st.get("STR", 1))
+        self.men = float(st.get("MEN", 1))
+        self.accuracy = float(st.get("ACCURACY", 0))
+        self.evasion = float(st.get("EVASION", 0))
+        self.crit_rate = float(st.get("CRITRATE", st.get("crit_rate", 4.0))) * 10.0
+        if wk in ("SWORD", "DAGGER", "BOW", "FIST"):
+            self.crit_rate += 84.0
+        self.mcrit_rate = (1.05 ** (self.wit - 20.0)) * 80.0
+        self.shield_rate = float(st.get("SHIELD_RATE", 0))
+        self.shield_def = float(st.get("SHIELD_DEF", 0))
+        self.shield_defence_angle = float(st.get("SHIELD_DEFENCE_ANGLE", 0))
+        self.def_crit_rate = float(st.get("DEFENCE_CRITICAL_RATE", 0))
+        self.def_crit_rate_add = float(st.get("DEFENCE_CRITICAL_RATE_ADD", 0))
+        self.has_shield = bool(st.get("HAS_SHIELD", False))
+
+        # Cardinal (cid 97): исключаем чужой скилл Vampiric Touch, оставить олимпийские
+        # Augment: Prominence, Might of Heaven и Mana Burn.
+        if self.cid == 97:
+            self.skills = [s for s in self.skills if s.get("name") != "Vampiric Touch"]
+
+    def eff_p_def(self): return self.p_def + (1800.0 if self.ud > 0 else 0.0)
+    def eff_m_def(self): return (self.m_def + (1350.0 if self.ud > 0 else 0.0)) * (0.77 if self.gloom > 0 else 1.0)
+    def eff_speed(self): return self.speed * (1.30 if self.dash > 0 else 1.0) * (0.70 if self.slow > 0 else 1.0)
+    def dist(self, o): return math.hypot(self.x - o.x, self.y - o.y)
+
+    def los(self, o):
+        x1, y1, x2, y2 = self.x, self.y, o.x, o.y
+        dx, dy = x2 - x1, y2 - y1
+        L2 = dx * dx + dy * dy
+        for cx, cy in COLS:
+            t = max(0.0, min(1.0, ((cx - x1) * dx + (cy - y1) * dy) / L2)) if L2 else 0.0
+            if math.hypot(x1 + t * dx - cx, y1 + t * dy - cy) < R_COL + 10.0: return False
+        return True
+
+    def best_atk_range(self):
+        best = float(self.auto_range)
+        for s in self.skills:
+            if s.get("category") not in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain"):
+                continue
+            r = float(s.get("range") or 0)
+            if r > best:
+                best = r
+        return best
+
+
+def move_vec(x, y, vx, vy, step):
+    nx, ny = x + vx * step, y + vy * step
+    if nx * nx + ny * ny > (R_A - 24.0) ** 2: return x, y
+    for cx, cy in COLS:
+        if math.hypot(nx - cx, ny - cy) <= R_COL + 10.0:
+            rx, ry = x - cx, y - cy
+            rl = math.hypot(rx, ry) or 1.0
+            tx, ty = -ry / rl, rx / rl
+            if tx * vx + ty * vy < 0: tx, ty = -tx, -ty
+            sx, sy = x + tx * step, y + ty * step
+            if sx * sx + sy * sy <= (R_A - 24.0) ** 2 and all(math.hypot(sx - ox, sy - oy) > R_COL + 10.0 for ox, oy in COLS):
+                return sx, sy
+            return x, y
+    return nx, ny
+
+
+class OlympArenaEnv(gym.Env):
+    def __init__(self, agent_class=None, enemy_class=None, seed=None):
+        super().__init__()
+        self.fixed_a, self.fixed_e = agent_class, enemy_class
+        self.rng = random.Random(seed)
+        self.action_space = spaces.Discrete(10 + MAX_SK + len(BUFF_IDS))
+        self.opp_model = None
+        self.agent = self.enemy = None
+        self.pillars = []
+        self.t = 0
+        # размерность наблюдения всегда равна фактической длине вектора из _get_obs
+        _tmp_name = next(iter(OLY_CLASSES.values()))["name"]
+        _tmp_u = Unit(_tmp_name, 0.0, 0.0)
+        _tmp_e = Unit(_tmp_name, 0.0, 0.0)
+        self.observation_space = spaces.Box(-5.0, 5.0, (len(self._get_obs(_tmp_u, _tmp_e)),), dtype=np.float32)
+
+    def load_opp_weights(self, path="opp_weights.pt"):
+        if self.opp_model is None:
+            self.opp_model = MaskablePPO("MlpPolicy", self, device="cpu")
+        self.opp_model.policy.load_state_dict(
+            torch.load(path, map_location="cpu", weights_only=True)
+        )
+
+    def reset(self, seed=None, options=None):
+        super().reset(seed=seed)
+        if seed is not None: self.rng = random.Random(seed)
+        all_names = [c["name"] for c in OLY_CLASSES.values()]
+        ac = self.fixed_a or self.rng.choice(all_names)
+        ec = self.fixed_e or self.rng.choice(all_names)
+        # фиксированный спавн по краям круглой арены (дистанция 1000)
+        self.agent = Unit(ac, SPAWN_POS_AGENT[0], SPAWN_POS_AGENT[1])   # (+500, 0)
+        self.enemy = Unit(ec, SPAWN_POS_ENEMY[0], SPAWN_POS_ENEMY[1])   # (-500, 0)
+        self.use_self_play = (self.opp_model is not None) and (self.rng.random() < 0.70)
+        self.t = 0
+        self._next_draft_tick = 0      # следующий тик, когда разрешён выбор баффа в драфте
+        self._first_blood = None
+        self._dmg_a_total = 0.0
+        self._dmg_e_total = 0.0
+        if self.rng.random() < 0.5:
+            self.pillars = [(-150.0, 0.0, 42.0), (150.0, 0.0, 42.0)]
+        else:
+            self.pillars = self._random_pillars()
+        # милишники начинают бой с зажатой автоатакой (F1), как в клиенте L2
+        for u in (self.agent, self.enemy):
+            if u.auto_range <= 80:
+                u.auto_attacking = True
+        return self._get_obs(self.agent, self.enemy), {}
+
+    def _ready(self, u, i):
+        s = u.skills[i]
+        if u.cd[i] > 0 or u.cast is not None or u.mp < (s.get("mp") or 0) or u.stun > 0: return False
+        if s.get("cast_ms") is None and s.get("operateType") != "T":
+            return False
+        if s.get("isMagic", True) and u.silence > 0: return False
+        return True
+
+    def action_masks(self, u=None, e=None):
+        u, e = u or self.agent, e or self.enemy
+        n = 10 + MAX_SK + len(BUFF_IDS)
+        m = np.zeros(n, dtype=bool)
+        t_ms = self.t * DT
+        if u.cast is not None:
+            m[0] = True
+            return m
+        # --- фаза подготовки у НПЦ: 0.0–30.0 сек, ворота закрыты ---
+        if t_ms < PREP_MS:
+            m[0:8] = False       # движение запрещено (m[0:7])
+            m[8] = False         # ожидание временно закрыто — переопределяется ниже
+            m[9] = False         # автоатака запрещена в подготовке
+            can_take = len(u.drafted_buffs) < NPC_BUFF_MAX and t_ms < 10000.0
+            if self.t >= self._next_draft_tick and can_take:
+                for b_idx in range(len(BUFF_IDS)):
+                    if b_idx not in u.drafted_buffs:
+                        m[DRAFT_ACTION_OFFSET + b_idx] = True
+            # скиллы подготовки: селф-баффы, togглы, саммоны, кубики, баффы саммонов, песни/танцы, итем-скиллы
+            for i, s in enumerate(u.skills[:MAX_SK]):
+                idx = 10 + i
+                if idx >= n:
+                    break
+                name = s.get("name", "")
+                target = s.get("targetType")
+                cat = s.get("category", "")
+                fxn = {fx.get("name") for fx in (s.get("effects") or []) if isinstance(fx, dict)}
+                is_damage_cat = cat in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain")
+                is_ctrl = bool(fxn & {"Stun","Sleep","Root","Fear","Paralyze","Confuse","Mute","PhysicalMute","Anchor","Silence","Slow","Gloom","Cancel","Dispel","Unsummon","Debuff"})
+                is_debuff = cat == "Debuff" or "Debuff" in fxn
+
+                is_toggle = (s.get("operateType") == "T") or (cat == "Toggle")
+                is_summon = cat == "Summon" or "Cubic" in name
+                is_servitor = "Servitor" in name
+                is_self_buff = target in ("SELF", "PARTY") and not is_damage_cat and not is_ctrl and not is_debuff
+                is_item_skill = "Item Skill" in name
+                is_song_dance = "Song of " in name or "Dance of " in name
+                # toggl на КД — недоступен (включая TOGGLE_NAMES, например Transfer Pain)
+                if (is_toggle or name in TOGGLE_NAMES) and u.toggle_cd.get(name, 0.0) > 0.0:
+                    m[idx] = False
+                    continue
+                # призыв саммона — только если питомец мёртв (кроме кубиков)
+                if "Summon" in name and "Cubic" not in name and u.pet_hp > 0:
+                    m[idx] = False
+                    continue
+                # Servitor-скиллы — только если питомец жив
+                if is_servitor and u.pet_hp <= 0:
+                    m[idx] = False
+                    continue
+                allowed = is_toggle or is_summon or is_self_buff or is_item_skill or is_song_dance or target in ("PET", "NONE")
+                # при MP < 40% не тратить ману на платные скиллы (кроме Clarity, Invocation, Body To Mind)
+                if allowed and u.mp < u.max_mp * 0.40 and (s.get("mp") or 0) > 0 and name not in ("Clarity", "Invocation", "Body To Mind"):
+                    allowed = False
+                m[idx] = bool(allowed)
+            # m[8]: ждать можно только когда все доступные скиллы подготовки прожены
+            if any(m[10:]):
+                m[8] = False
+            else:
+                m[8] = True
+            return m
+            for i, s in enumerate(u.skills[:MAX_SK]):
+                idx = 10 + i
+                if idx >= n:
+                    break
+                name = s.get("name", "")
+                target = s.get("targetType")
+                cat = s.get("category", "")
+                fxn = {fx.get("name") for fx in (s.get("effects") or []) if isinstance(fx, dict)}
+                is_damage_cat = cat in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain")
+                is_ctrl = bool(fxn & {"Stun","Sleep","Root","Fear","Paralyze","Confuse","Mute","PhysicalMute","Anchor","Silence","Slow","Gloom","Cancel","Dispel","Unsummon","Debuff"})
+                is_debuff = cat == "Debuff" or "Debuff" in fxn
+                is_summon = cat == "Summon" or "Cubic" in name
+                is_charge = name in CHARGE_BUILD_SKILLS
+                is_toggle = (s.get("operateType") == "T") or (cat == "Toggle")
+                is_self_buff = (target == "SELF") and not is_damage_cat and not is_ctrl and not is_debuff
+                allowed = is_summon or is_charge or is_toggle or is_self_buff or target in ("PET", "NONE")
+                # при MP < 40% не тратить ману на платные селф-баффы (кроме Clarity, Invocation, Body To Mind)
+                if allowed and u.mp < u.max_mp * 0.40 and (s.get("mp") or 0) > 0 and name not in ("Clarity", "Invocation", "Body To Mind"):
+                    allowed = False
+                m[idx] = bool(allowed)
+            return m
+        m[0] = True
+        if u.stun <= 0 and u.root <= 0: m[1:9] = True
+        if u.stun <= 0 and u.auto_cd <= 0 and u.dist(e) <= u.auto_range: m[9] = True
+        LIMIT_NAMES = ("Frenzy", "Zealot", "Guts", "Angelic Icon")
+        BUFF_FLAG_MAP = {
+            "Zealot": "zealot", "Frenzy": "frenzy", "Dash": "dash",
+            "Mirage": "mirage", "Angelic Icon": "angelic", "Ultimate Evasion": "ue",
+        }
+        for i, s in enumerate(u.skills[:MAX_SK]):
+            if self._ready(u, i):
+                name = s.get("name", "")
+                is_toggle = (s.get("operateType") == "T" or s.get("category") == "Toggle")
+                if (is_toggle or name in TOGGLE_NAMES) and u.toggle_cd.get(name, 0.0) > 0.0:
+                    m[10 + i] = False
+                    continue
+                if name in CHARGE_BUILD_SKILLS and u.charges >= 7:
+                    m[10 + i] = False
+                    continue
+                fxn = {fx.get("name") for fx in (s.get("effects") or []) if isinstance(fx, dict)}
+
+                # запрет повторного вызова кубика в бою
+                if "Cubic" in name and name in u.active_cubics:
+                    m[10 + i] = False
+                    continue
+                # Relax и Curse Death Link только при HP <= 50%
+                if name in ("Relax", "Curse Death Link") and u.hp > u.max_hp * 0.50:
+                    m[10 + i] = False
+                    continue
+
+                # 1) если питомец уже жив — запретить призыв саммона (кроме кубиков)
+                if u.pet_hp > 0 and s.get("category") == "Summon" and "Cubic" not in name:
+                    m[10 + i] = False
+                    continue
+
+                # 1.5) все Servitor-скиллы требуют живого питомца
+                if "Servitor" in name and u.pet_hp <= 0:
+                    m[10 + i] = False
+                    continue
+
+                # 1.6) Servitor Heal лечит питомца, только если питомец жив и не на полный HP
+                if name == "Servitor Heal" and u.pet_hp <= 0:
+                    m[10 + i] = False
+                    continue
+                if name == "Servitor Heal" and u.pet_hp >= u.pet_max_hp * 0.90:
+                    m[10 + i] = False
+                    continue
+
+                # 2) Corpse Burst / Corpse Life Drain требуют трупа саммона
+                if name in ("Corpse Burst", "Corpse Life Drain") and not (u.pet_corpse or e.pet_corpse):
+                    m[10 + i] = False
+                    continue
+
+                # 3) хил при HP > 95% — запрет (кроме Balance Life)
+                is_heal = s.get("category") in ("Heal", "HealPercent", "RestoreHp") or "Heal" in name
+                if is_heal and name != "Balance Life" and u.hp > u.max_hp * 0.95:
+                    m[10 + i] = False
+                    continue
+
+                # Cure Bleeding — только если на кастере есть активное кровотечение
+                if name == "Cure Bleeding" and not any("Bleed" in dn for dn in u.active_debuffs):
+                    m[10 + i] = False
+                    continue
+                # Poison Recovery — только если на кастере есть активный яд
+                if name == "Poison Recovery" and not any("Poison" in dn for dn in u.active_debuffs):
+                    m[10 + i] = False
+                    continue
+
+                # --- общая проверка баффа: заблокировать перекаст, если бафф висит > 10 сек ---
+                is_damage_cat = s.get("category") in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain")
+                is_ctrl = bool(fxn & {"Stun","Sleep","Root","Fear","Paralyze","Confuse","Mute","PhysicalMute","Anchor","Silence","Slow","Gloom","Cancel","Dispel","Unsummon","Debuff"})
+                is_heal = bool(fxn & {"Heal","HealPercent","RestoreHp"}) or "Heal" in name
+                is_song_dance = s.get("targetType") == "PARTY" or "Song of " in name or "Dance of " in name
+                is_skill_buff = (
+                    s.get("category") == "Buff"
+                    or (s.get("operateType") == "A2" and s.get("targetType") in ("SELF","ONE","PARTY_MEMBER","PARTY")
+                        and not is_damage_cat and not is_ctrl and not is_heal)
+                    or is_song_dance
+                )
+                buff_blocked = is_skill_buff and name in u.active_buffs and u.active_buffs[name] > 10000.0
+                debuff_blocked = is_ctrl and name in e.active_debuffs and e.active_debuffs[name] > 1500.0
+                # Sleep / Trance / Dryad Root / Anchor / Silence: нельзя накладывать, если уже висит > 1500 мс
+                if name in ("Sleep", "Trance", "Dryad Root", "Anchor", "Silence") and name in e.active_debuffs and e.active_debuffs[name] > 1500.0:
+                    debuff_blocked = True
+
+                if s["targetType"] == "SELF":
+                    allowed = True
+                    if s.get("name") in LIMIT_NAMES:
+                        allowed = u.hp <= u.max_hp * 0.30
+                    # 2) если селф-бафф/лимит уже активен (> 100 тиков) — запретить повторное нажатие
+                    if allowed:
+                        flag_attr = None
+                        for key, attr in BUFF_FLAG_MAP.items():
+                            if key in name:
+                                flag_attr = attr
+                                break
+                        if flag_attr is None:
+                            if "UD" in fxn:
+                                flag_attr = "ud"
+                            if "TransferPain" in fxn or name == "Transfer Pain":
+                                flag_attr = "tp"
+                        if flag_attr and getattr(u, flag_attr, 0) > 100:
+                            allowed = False
+                    if buff_blocked:
+                        allowed = False
+                    # abnormalType: запрет перебаффа селф-баффа, если тот же abnormalType (или имя) висит > 15000 мс
+                    ab_type = s.get("abnormalType", "")
+                    if allowed and ab_type:
+                        for old_name, old_rem in u.active_buffs.items():
+                            if old_rem <= 10000.0:
+                                continue
+                            old_s = None
+                            for cand in (u.skills or []):
+                                if cand.get("name") == old_name and (cand.get("abnormalType", "") or "") == ab_type:
+                                    old_s = cand
+                                    break
+                            if old_s is None and old_name in OLY_BUFF_POOL:
+                                cand = OLY_BUFF_POOL[old_name]
+                                if (cand.get("abnormalType", "") or "") == ab_type:
+                                    old_s = cand
+                            if old_s is not None or old_name == name:
+                                allowed = False
+                                break
+                    m[10 + i] = allowed
+                else:
+                    rng = s.get("range")
+                    allowed = (rng is not None and u.dist(e) <= rng and u.los(e))
+                    if buff_blocked or debuff_blocked:
+                        allowed = False
+                    m[10 + i] = allowed
+        return m
+
+    def _hit(self, u, tgt, dmg):
+        if dmg <= 0:
+            return 0.0
+        # --- блок щитом (calcShldUse): 0=провал, 1=обычный блок (-shield_def), 2=идеальный блок (1 ед. урона) ---
+        shld = self._calc_shld_use(u, tgt)
+        if shld == 2:
+            dmg = 1.0
+        elif shld == 1:
+            dmg = max(0.0, dmg - float(getattr(tgt, "shield_def", 0.0)))
+        if dmg <= 0:
+            return 0.0
+        # --- прерывание каста цели (calcAtkBreak) ---
+        if self._calc_atk_break(tgt, dmg):
+            tgt.cast = None
+        if tgt.tp > 0 and tgt.pet_hp > 0:
+            absorb = dmg * 0.40
+            tgt.pet_hp = max(0.0, tgt.pet_hp - absorb)
+            if tgt.pet_hp <= 0.0:
+                tgt.pet_corpse = True
+            dmg -= absorb
+        hp_dmg = 0.0
+        cp_take = 0.0
+        if tgt.cp > 0:
+            cp_take = min(tgt.cp, dmg)
+            tgt.cp -= cp_take
+            dmg -= cp_take
+        if dmg > 0:
+            tgt.hp -= dmg
+            hp_dmg = dmg
+            if tgt.hp <= 0:
+                tgt.alive = False
+        # --- отражение урона в ближнем бою обратно атакующему (calcDamageReflected) ---
+        self._calc_damage_reflected(u, tgt, dmg)
+        return cp_take + hp_dmg  # урон по CP + урон по HP
+
+    # ---------------------- перенесённые формулы из Formulas.java ----------------------
+
+    def _stat_bonus(self, val):
+        """Базовый бонус характеристики (аналог BaseStat.*.calcBonus)."""
+        return 1.0 + 0.02 * (float(val) - 1.0)
+
+    def _calc_crit(self, u, tgt, skill=None):
+        """calcCrit(attacker, target, skill) — возврат True при крите."""
+        if skill is not None:
+            base_crit = float(skill.get("baseCritRate", 0) or 0)
+            rate = base_crit * 10.0 * self._stat_bonus(getattr(u, "str", 1))
+        else:
+            rate = float(getattr(u, "crit_rate", 0.0))
+
+        def_crit = float(getattr(tgt, "def_crit_rate", 0.0))
+        def_crit_add = float(getattr(tgt, "def_crit_rate_add", 0.0))
+        return (def_crit + rate + def_crit_add) > self.rng.random() * 1000.0
+
+    def _calc_mcrit(self, m_rate):
+        """calcMCrit(mRate) — возврат True при маг. крите."""
+        return m_rate > self.rng.random() * 1000.0
+
+    def _calc_atk_break(self, tgt, dmg):
+        """calcAtkBreak(target, dmg) — True если каст цели прерван."""
+        if tgt.cast is None:
+            return False
+
+        init = 0.0
+        if tgt.cast is not None:  # ALT_GAME_CANCEL_CAST + цель кастует
+            init = 15.0
+
+        if init <= 0:
+            return False
+
+        init += math.sqrt(13.0 * dmg)
+        init -= ((self._stat_bonus(getattr(tgt, "men", 1)) * 100.0) - 100.0)
+
+        rate = init  # calcStat(ATTACK_CANCEL, ...) без внешних модификаторов
+        rate = max(1.0, min(99.0, rate))
+        return self.rng.random() * 100.0 < rate
+
+    def _calc_damage_reflected(self, u, tgt, dmg, skill=None, crit=False):
+        """calcDamageReflected(attacker, target, skill, crit) — отражение физ. урона в ближнем бою обратно атакующему u."""
+        if skill is not None:
+            is_magic = bool(skill.get("isMagic", False))
+            cast_range = skill.get("castRange", 0)
+            if is_magic or (cast_range is not None and cast_range > 40):
+                return
+        chance = float(getattr(tgt, "vengeance_skill_physical_damage", 0.0))
+        if self.rng.random() * 100.0 >= chance:
+            return
+        counterdmg = ((float(getattr(tgt, "p_atk", 0.0)) * 10.0) * 70.0) / max(float(u.eff_p_def()) if hasattr(u, "eff_p_def") else float(getattr(u, "p_def", 1.0)), 1.0)
+        counterdmg = max(0.0, counterdmg)
+        if counterdmg > 0:
+            self._hit(tgt, u, counterdmg)
+            if crit:
+                self._hit(tgt, u, counterdmg)
+
+    def _calc_buff_debuff_reflection(self, tgt, skill):
+        """calcBuffDebuffReflection(target, skill) — True если дебафф отражается обратно кастеру."""
+        is_debuff = bool(skill.get("isDebuff", False)) or "Debuff" in (skill.get("name") or "")
+        activate_rate = skill.get("activateRate", -1)
+        if not is_debuff or activate_rate == -1:
+            return False
+        stat_name = "reflect_skill_magic" if bool(skill.get("isMagic", False)) else "reflect_skill_physic"
+        reflect_chance = float(getattr(tgt, stat_name, 0.0))
+        return reflect_chance > self.rng.random() * 100.0
+
+    def _calc_cancel_success(self, info, cancel_magic_lvl, rate, skill):
+        """calcCancelSuccess(info, cancelMagicLvl, rate, skill) — шанс успешного снятия баффа/дебаффа."""
+        info_magic_lvl = int(info.get("magicLevel", 0) or 0) if isinstance(info, dict) else 0
+        if info_magic_lvl > 0:
+            chance = rate * (1.0 + ((cancel_magic_lvl - info_magic_lvl) / 100.0))
+        else:
+            chance = rate
+        chance = int(chance)
+        min_chance = int(skill.get("minChance", 0) or 0) if isinstance(skill, dict) else 0
+        max_chance = int(skill.get("maxChance", 100) or 100) if isinstance(skill, dict) else 100
+        chance = max(min_chance, min(max_chance, chance))
+        return self.rng.random() * 100.0 < chance
+
+    def _calc_steal_effects(self, tgt, amount):
+        """calcStealEffects(target, amount) — список похищаемых баффов (в обратном порядке)."""
+        canceled = []
+        buffs = list(tgt.active_buffs.keys()) if getattr(tgt, "active_buffs", None) else []
+        buffs += list(getattr(tgt, "drafted_buffs", []))
+        for i in range(len(buffs) - 1, -1, -1):
+            if len(canceled) >= amount:
+                break
+            canceled.append(buffs[i])
+        return canceled
+
+    def _calc_cancel_effects(self, u, tgt, s, slot, rate, max_):
+        """calcCancelEffects(creature, target, skill, slot, rate, max) — список снятых баффов/дебаффов с откатом модов."""
+        canceled = []
+        if slot == "buff":
+            cancel_magic_lvl = int(s.get("magicLevel", getattr(u, "level", 1)) or getattr(u, "level", 1))
+            vuln = float(getattr(tgt, "cancel_vuln", 0.0))
+            prof = float(getattr(u, "cancel_prof", 0.0))
+            res_mod = 1.0 + (((vuln + prof) * -1.0) / 100.0)
+            final_rate = rate / res_mod
+            buffs = list(tgt.active_buffs.keys()) if getattr(tgt, "active_buffs", None) else []
+            buffs += list(getattr(tgt, "drafted_buffs", []))
+            for i in range(len(buffs) - 1, -1, -1):
+                if len(canceled) >= max_:
+                    break
+                name = buffs[i]
+                info = tgt.active_buffs.get(name) if isinstance(tgt.active_buffs, dict) else None
+                if not self._calc_cancel_success(info or {}, cancel_magic_lvl, int(final_rate), s):
+                    continue
+                canceled.append(name)
+                mods = tgt.active_buff_mods.pop(name, []) if isinstance(getattr(tgt, "active_buff_mods", None), dict) else []
+                for stat, op, val in mods:
+                    if op == "add":
+                        cur = getattr(tgt, stat, 0.0)
+                        setattr(tgt, stat, cur - val)
+                    elif op == "mul":
+                        cur = getattr(tgt, stat, 1.0)
+                        setattr(tgt, stat, cur / val if val != 0 else cur)
+        elif slot == "debuff":
+            debuffs = list(getattr(tgt, "drafted_buffs", []))
+            for name in reversed(debuffs):
+                if len(canceled) >= max_:
+                    break
+                if self.rng.random() * 100.0 <= rate:
+                    canceled.append(name)
+                    mods = tgt.active_buff_mods.pop(name, []) if isinstance(getattr(tgt, "active_buff_mods", None), dict) else []
+                    for stat, op, val in mods:
+                        if op == "add":
+                            cur = getattr(tgt, stat, 0.0)
+                            setattr(tgt, stat, cur - val)
+                        elif op == "mul":
+                            cur = getattr(tgt, stat, 1.0)
+                            setattr(tgt, stat, cur / val if val != 0 else cur)
+        return canceled
+
+    def _calc_skill_mastery(self, u, s):
+        """calcSkillMastery(actor, skill) — шанс мгновенного обнуления отката скилла (cd = 0)."""
+        if not getattr(u, "is_player", False):
+            return False
+        if bool(s.get("isStatic", False)):
+            return False
+        val = float(getattr(u, "skill_critical", 0.0))
+        if val == 0:
+            return False
+        chance = 0.0
+        if val == 1:
+            chance = self._stat_bonus(int(getattr(u, "str", 1)))
+        elif val == 4:
+            chance = self._stat_bonus(int(getattr(u, "int", 1)))
+        chance *= float(getattr(u, "skill_critical_probability", 1.0))
+        return self.rng.random() * 100.0 < chance
+
+    def _calc_hit_miss(self, u, tgt):
+        """calcHitMiss(attacker, target) — True если автоатака промахивается."""
+        chance = (80 + 2 * (float(getattr(u, "accuracy", 0)) - float(getattr(tgt, "evasion", 0)))) * 10
+        chance = max(chance, 200)
+        chance = min(chance, 980)
+        return chance < self.rng.random() * 1000.0
+
+    def _skill_val(self, s, key, default=0.0):
+        """Безопасно извлечь числовое значение из skill (число / список / таблица)."""
+        v = s.get(key, default)
+        if isinstance(v, (list, tuple)):
+            for x in reversed(v):
+                if isinstance(x, (int, float)):
+                    return float(x)
+            return float(default)
+        if isinstance(v, dict):
+            for x in reversed(list(v.values())):
+                if isinstance(x, (int, float)):
+                    return float(x)
+            return float(default)
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return float(default)
+
+    def _calc_blow_success(self, u, tgt, s):
+        """calcBlowSuccess(attacker, target, skill) — шанс попадания блоу-скилла."""
+        dex_mod = self._stat_bonus(getattr(u, "dex", 1))
+        blow_chance = self._skill_val(s, "blowChance", 0.0)
+        # позиционный модификатор относительно цели: front=1.0, behind=2.0, side=1.5
+        ang = abs((math.atan2(u.y - tgt.y, u.x - tgt.x) - tgt.facing + math.pi) % (2 * math.pi) - math.pi)
+        if ang < math.pi / 3.0:      # лицом к лицу (спереди)
+            side_mod = 1.0
+        elif ang > 2.0 * math.pi / 3.0:  # со спины (сзади)
+            side_mod = 2.0
+        else:                        # сбоку
+            side_mod = 1.5
+        base_rate = blow_chance * dex_mod * side_mod
+        rate = base_rate  # calcStat(BLOW_RATE, ...) без внешних модификаторов
+        return self.rng.random() * 100.0 < rate
+
+    def _calc_phys_skill_evasion(self, u, tgt, s):
+        """calcPhysicalSkillEvasion(creature, target, skill) — уворот от физ. скилла."""
+        # только не-магические, не-дебафф скиллы
+        if s.get("isMagic", True) or s.get("isDebuff", False):
+            return False
+        p_skill_evasion = self._skill_val(tgt, "p_skill_evasion", 0.0) if hasattr(tgt, "p_skill_evasion") else 0.0
+        # calcStat(P_SKILL_EVASION, 0, null, skill) — без внешних модов берём стат цели
+        rate = p_skill_evasion
+        return self.rng.random() * 100.0 < rate
+
+    def _calc_magic_success(self, u, tgt, s):
+        """calcMagicSuccess(attacker, target, skill) — True если магия проходит (не фейлится)."""
+        power = self._skill_val(s, "power", -1.0)
+        if power == -1.0:
+            return True
+        magic_level = self._skill_val(s, "magicLevel", 0.0)
+        if magic_level > 0:
+            caster_lvl = magic_level
+        else:
+            caster_lvl = float(getattr(u, "level", 76))
+        lvl_modifier = math.pow(1.3, float(getattr(tgt, "level", 76)) - caster_lvl)
+        res_modifier = 1.0  # calcStat(MAGIC_SUCCESS_RES, 1, ...) — базовое значение 1
+        rate = 100.0 - round(lvl_modifier * res_modifier)
+        return self.rng.random() * 100.0 < rate
+
+    def _calc_effect_success(self, u, tgt, s):
+        """calcEffectSuccess + calcLvlBonusMod — шанс прохождения дебаффа."""
+        activate_rate = self._skill_val(s, "activateRate", 0.0)
+        if activate_rate == -1.0 or activate_rate > 99.0:
+            return True
+        basic_prop = s.get("basicProperty", None)
+        if basic_prop is None:
+            basic_prop = s.get("basicProperties", None)
+            if isinstance(basic_prop, list) and basic_prop:
+                basic_prop = basic_prop[-1]
+        if basic_prop in (None, "NONE", "none"):
+            return True
+        magic_level = self._skill_val(s, "magicLevel", -1.0)
+        if magic_level <= -1.0:
+            magic_level = float(getattr(tgt, "level", 76)) + 3.0
+        attacker_lvl = magic_level if magic_level > 0 else float(getattr(u, "level", 76))
+        lvl_mod = 1.0 + ((attacker_lvl - float(getattr(tgt, "level", 76))) / 100.0)
+        skill_lvl_bonus_rate_mod = 1.0 + (self._skill_val(s, "lvlBonusRate", 0.0) / 100.0)
+        # targetBaseStat по basicProperty
+        bp = str(basic_prop).upper()
+        target_base_stat = 0.0
+        if bp == "STR":
+            target_base_stat = float(getattr(tgt, "str", 1))
+        elif bp == "DEX":
+            target_base_stat = float(getattr(tgt, "dex", 1))
+        elif bp == "CON":
+            target_base_stat = float(getattr(tgt, "con", 1))
+        elif bp == "INT":
+            target_base_stat = float(getattr(tgt, "int", 1))
+        elif bp == "MEN":
+            target_base_stat = float(getattr(tgt, "men", 1))
+        elif bp == "WIT":
+            target_base_stat = float(getattr(tgt, "wit", 1))
+        base_mod = (((((magic_level - float(getattr(tgt, "level", 76))) + 3.0) *
+                      self._skill_val(s, "lvlBonusRate", 0.0)) + activate_rate) + 30.0) - target_base_stat
+        element_mod = 1.0   # calcAttributeBonus — без атрибутов в арене
+        trait_mod = 1.0     # calcGeneralTraitBonus — без трайтов в арене
+        buff_debuff_mod = 1.0  # calcStat(DEBUFF_VULN, 1, ...) — без внешних модов
+        m_atk_mod = 1.0
+        if s.get("isMagic", True):
+            m_atk = float(getattr(u, "m_atk", 0))
+            tgt_m_def = float(getattr(tgt, "m_def", 1))
+            m_atk_mod = (math.sqrt(max(m_atk, 0.0)) / max(tgt_m_def, 1.0)) * 11.0
+        rate = base_mod * element_mod * trait_mod * m_atk_mod * buff_debuff_mod
+        min_chance = self._skill_val(s, "minChance", 0.0)
+        max_chance = self._skill_val(s, "maxChance", 100.0)
+        if trait_mod > 0:
+            final_rate = max(min_chance, min(rate, max_chance))
+        else:
+            final_rate = 0.0
+        return self.rng.random() * 100.0 < final_rate
+
+    def _calc_shld_use(self, u, tgt, skill=None):
+        """calcShldUse(attacker, target, skill) — 0/1/2."""
+        if skill is not None and skill.get("ignoreShield", False):
+            return 0
+
+        if not getattr(tgt, "has_shield", False):
+            return 0
+
+        shld_rate = float(getattr(tgt, "shield_rate", 0.0)) * self._stat_bonus(getattr(tgt, "dex", 1))
+        if shld_rate <= 1e-6:
+            return 0
+
+        degreeside = int(float(getattr(tgt, "shield_defence_angle", 0.0))) + 120
+        if degreeside < 360:
+            ang = abs((math.atan2(tgt.y - u.y, tgt.x - u.x) - tgt.facing + math.pi) % (2 * math.pi) - math.pi)
+            if ang > math.radians(degreeside / 2):
+                return 0
+
+        if getattr(u, "auto_range", 200.0) > 300.0:  # лук (dальний бой)
+            shld_rate *= 1.3
+
+        if (shld_rate > 0) and ((100 - 0) < self.rng.random() * 100):  # ALT_PERFECT_SHLD_BLOCK = 0
+            return 2
+        elif shld_rate > self.rng.random() * 100:
+            return 1
+        return 0
+
+    def _apply(self, u, s, tgt):
+        fxs = s["effects"] or []
+        fx_names = {fx.get("name") for fx in fxs if isinstance(fx, dict)}
+        fx_names |= {str(fx) for fx in fxs if not isinstance(fx, dict)}
+        hp_dmg = 0.0
+        name = s.get("name") or ""
+        if name == "Power Shot" and u.cid not in (92, 102, 109):
+            return 0.0
+        if "Cubic" in name:
+            u.active_cubics.add(name)  # запрет повторного вызова этого кубика в бою
+        # --- зарядки Тира/Глада: +1 заряд (потолок 7) ---
+        if name in CHARGE_BUILD_SKILLS:
+            u.charges = min(7, u.charges + 1)
+        # --- Sonic Rage / Raging Force: обычный урон с руки (как в Interlude) ---
+        if name in ("Sonic Rage", "Raging Force"):
+            hp_dmg += self._hit(u, tgt, 70.0 * u.p_atk / max(tgt.eff_p_def(), 1.0))
+        # --- тоггл-скиллы (operateType == "T"): вкл/выкл с откатом стат-модификаторов ---
+        if s.get("operateType") == "T":
+            if name in u.active_toggles:
+                # не выключать полезный боевой тоггл при достаточно высоком HP/MP
+                if u.mp > u.max_mp * 0.25 and u.hp > u.max_hp * 0.25:
+                    return 0.0
+                # выключить тоггл и откатить его стат-модификаторы
+                u.active_toggles.discard(name)
+                for stat, op, val in u.toggle_mods.pop(name, []):
+                    if op == "add":
+                        cur = getattr(u, stat, 0.0)
+                        setattr(u, stat, cur - val)
+                    elif op == "mul":
+                        cur = getattr(u, stat, 1.0)
+                        setattr(u, stat, cur / val if val != 0 else cur)
+            else:
+                # включить тоггл и применить стат-модификаторы из эффектов
+                u.active_toggles.add(name)
+                mods = []
+                for fx in (s.get("effects") or []):
+                    if not isinstance(fx, dict):
+                        continue
+                    stat = fx.get("stat"); op = fx.get("op"); val = float(fx.get("value", 0.0) or 0.0)
+                    if not stat or not op or val == 0:
+                        continue
+                    if op == "add":
+                        cur = getattr(u, stat, 0.0)
+                        setattr(u, stat, cur + val)
+                    elif op == "mul":
+                        cur = getattr(u, stat, 1.0)
+                        setattr(u, stat, cur * val)
+                    mods.append((stat, op, val))
+                u.toggle_mods[name] = mods
+            u.toggle_cd[name] = 60000.0
+            if self.t * DT < PREP_MS:
+                u.step_bonus += 0.12
+            return 0.0
+
+        # --- Mana Burn / Mana Dam: сжигает ману цели, наносит 0 HP-урона, кастеру микро-награда ---
+        if "ManaBurn" in fx_names or "ManaDam" in fx_names or "Mana Burn" in name:
+            power = _resolve_power(s.get("power")) or 100.0
+            burned = min(float(tgt.mp), power * math.sqrt(max(float(u.m_atk), 1.0)) / max(float(tgt.m_def), 1.0) * 1.5)
+            if burned > 0.0:
+                tgt.mp = max(0.0, float(tgt.mp) - burned)
+                u.healed += 0.3 * burned / max(float(tgt.max_mp), 1.0)
+            return 0.0
+        power = _resolve_power(s.get("power"))
+        if s.get("category") in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain") and power <= 0:
+            power = max(power, 50.0 + u.level * 0.5)
+        if "Summon" in fx_names and s.get("summon"):
+            sm = s["summon"]
+            u.pet_max_hp = float(sm.get("hp", 3500))
+            u.pet_hp = u.pet_max_hp
+            u.pet_corpse = False
+            u.pet_patk = float(sm.get("pAtk", 600))
+            u.pet_spd = float(sm.get("runSpd", 150))
+            u.pet_atk_cd = 300000.0 / max(float(sm.get("atkSpd", 400)), 100.0)
+            u.pet_x, u.pet_y = u.x + 15.0, u.y
+            if self.t * DT < PREP_MS:
+                u.step_bonus += 0.12
+            else:
+                u.step_bonus += 0.4
+        if "TransferPain" in fx_names or name == "Transfer Pain":
+            u.tp = 15000.0
+        if "UD" in fx_names: u.ud = 12000.0
+        is_servitor_heal = "Servitor" in name and ("Heal" in fx_names or "HealPercent" in fx_names or "RestoreHp" in fx_names or s.get("category") == "Heal")
+        if is_servitor_heal and u.pet_hp > 0:
+            heal = _resolve_power(s.get("power"))
+            if heal and heal > 0:
+                if s.get("category") == "HealPercent" or "HealPercent" in fx_names or "RestoreHp" in fx_names:
+                    heal = u.pet_max_hp * (heal / 100.0)
+                u.pet_hp = min(getattr(u, "pet_max_hp", 3500.0), u.pet_hp + heal)
+                u.healed += heal
+        elif "Heal" in fx_names or "HealPercent" in fx_names or "RestoreHp" in fx_names or s.get("category") == "Heal":
+            heal = _resolve_power(s.get("power"))
+            if heal and heal > 0:
+                if s.get("category") == "HealPercent" or "HealPercent" in fx_names or "RestoreHp" in fx_names:
+                    heal = u.max_hp * (heal / 100.0)
+                else:
+                    heal += math.sqrt(max(float(u.m_atk), 1.0) * 4.0)
+            u.hp = min(u.max_hp, u.hp + heal)
+            u.healed += heal
+            if heal > 0:
+                u.last_heals.append(f"{name} (+{int(heal)})")
+                u.last_heals = u.last_heals[-4:]
+        if s.get("category") == "Blow":
+            if not self._calc_blow_success(u, tgt, s):
+                pass  # блоу промахнулся (calcBlowSuccess)
+            else:
+                p_atk = u.p_atk
+                ss_boost = 2.0 if bool(s.get("ss")) else 1.0
+                base_mod = ((77.0 * (power + (p_atk * ss_boost))) / tgt.eff_p_def())
+                crit_mod = getattr(u, "crit_dmg_mult", 1.0)
+                crit_mod_pos = ((getattr(u, "crit_dmg_pos", 1.0) - 1.0) / 2.0) + 1.0
+                crit_vuln_mod = getattr(tgt, "crit_dmg_vuln", 1.0)
+                ang = abs((math.atan2(u.y - tgt.y, u.x - tgt.x) - tgt.facing + math.pi) % (2 * math.pi) - math.pi)
+                proximity = 1.2 if ang > math.pi else (1.0 if ang < math.pi / 2 else 1.1)
+                pvp_bonus = 1.0
+                dmg = (base_mod * crit_mod * crit_mod_pos * crit_vuln_mod * proximity * pvp_bonus)
+                dmg *= getattr(u, "weapon_trait_mod", 1.0)
+                dmg *= getattr(u, "general_trait_mod", 1.0)
+                dmg *= getattr(u, "attribute_mod", 1.0)
+                dmg *= getattr(u, "weapon_mod", 1.0)
+                if tgt.ue > 0 and self.rng.random() < 0.50:
+                    pass  # Ultimate Evasion: уворот от физ. атаки
+                else:
+                    hp_dmg += self._hit(tgt, dmg)
+        else:
+            atk_boost = 1.30 if (u.zealot > 0 or u.frenzy > 0 or u.angelic > 0) else 1.0
+            charge_mult = 1.0
+            if name in CHARGE_STRIKE_SKILLS and u.charges > 0:
+                spent = min(2, u.charges)
+                u.charges = max(0, u.charges - spent)
+                charge_mult = 1.0 + 0.15 * spent
+            atk_boost *= charge_mult
+            if "MagicalDamage" in fx_names or "HpDrain" in fx_names:
+                if tgt.active_buffs.get("Magical Mirror", 0) > 0 and self.rng.random() < 0.30:
+                    pass  # Magical Mirror: отражение/блокировка магии со шансом 30%, не 100%
+                elif not self._calc_magic_success(u, tgt, s):
+                    pass  # маг. фейл (calcMagicSuccess) — урон не наносится
+                else:
+                    mult = (1.0 + 1.2 * (1.0 - u.hp / u.max_hp)) if name == "Curse Death Link" else 1.0
+                    m_atk = u.m_atk
+                    m_def = tgt.eff_m_def()
+                    bss = bool(s.get("bss"))
+                    m_atk *= 4.0
+                    dmg = (91.0 * math.sqrt(m_atk) / m_def) * power * mult * atk_boost
+                    m_rate = float(getattr(u, "mcrit_rate", 0.0))
+                    mcrit = self._calc_mcrit(m_rate)
+                    if mcrit:
+                        dmg *= 2.5 if (getattr(u, "is_player", False) and getattr(tgt, "is_player", False)) else 3.0
+                        dmg *= getattr(u, "crit_dmg_mult", 1.0)
+                    hp_dmg += self._hit(u, tgt, dmg)
+                    if "HpDrain" in fx_names: u.hp = min(u.max_hp, u.hp + dmg * 0.60)
+            if "PhysicalDamage" in fx_names or "FatalBlow" in fx_names:
+                if name in ("Sonic Rage", "Raging Force"):
+                    pass  # обычный урон с руки уже наложен выше
+                elif self._calc_phys_skill_evasion(u, tgt, s):
+                    pass  # уворот от физ. скилла (calcPhysicalSkillEvasion)
+                else:
+                    p_atk = u.p_atk
+                    ss_boost = 2.0 if bool(s.get("ss")) else 1.0
+                    dmg = (76.0 * ((p_atk * 2.0) + power) * atk_boost) / tgt.eff_p_def()
+                    crit = bool(s.get("crit")) and self._calc_crit(u, tgt, s)
+                    if crit:
+                        dmg *= 2.0
+                    if tgt.ue > 0 and self.rng.random() < 0.50:
+                        pass  # Ultimate Evasion: уворот от физ. атаки
+                    else:
+                        hp_dmg += self._hit(u, tgt, dmg)
+        if "Gloom" in fx_names or "Surrender" in fx_names: tgt.gloom = 15000.0
+        # срыв каста цели: Bluff / Switch / Trick (шанс 0.65)
+        if ("Bluff" in fx_names or "Switch" in fx_names or "Trick" in fx_names) and self.rng.random() < 0.65:
+            tgt.cast = None
+            tgt.facing = math.atan2(tgt.y - u.y, tgt.x - u.x)
+        # дебаффы: реальный шанс прохождения (calcEffectSuccess), не пробивают активный UD
+        ud_blocked = tgt.ud > 0
+        for eff, attr, dur in (("Stun", "stun", 2000.0), ("Root", "root", 2500.0), ("Silence", "silence", 3000.0),
+                               ("Fear", "fear", 2000.0), ("Anchor", "anchor", 2500.0), ("Slow", "slow", 12000.0)):
+            if eff in fx_names and not ud_blocked:
+                # создаём временный skill-словарь с базовыми полями для расчёта эффекта
+                eff_s = dict(s)
+                eff_s["activateRate"] = eff_s.get("activateRate", 30)
+                if not self._calc_effect_success(u, tgt, eff_s):
+                    continue  # дебафф resisted
+                if eff in ("Root", "Fear", "Silence"):
+                    resist = max(0.0, 1.0 - tgt.mentalRes / 100.0)
+                    if self.rng.random() < resist:
+                        continue  # mentalRes блокирует
+                setattr(tgt, attr, dur)
+                tgt.active_debuffs[name] = dur
+        # временные таймеры селф-баффов/лимитов на кастере
+        if "Dash" in fx_names: u.dash = 5000.0
+        if "Ultimate Evasion" in fx_names: u.ue = 5000.0
+        if "Zealot" in fx_names: u.zealot = 5000.0
+        if "Frenzy" in fx_names: u.frenzy = 5000.0
+        if "Angelic Icon" in fx_names: u.angelic = 5000.0
+        if "Mirage" in fx_names: u.mirage = 5000.0
+        # снять баффы с врага: Cancel / Steal Divinity / Warrior Bane / Mage Bane (calcCancelEffects)
+        if "Cancel" in fx_names or "Steal Divinity" in fx_names or "Warrior Bane" in fx_names or "Mage Bane" in fx_names:
+            cancel_rate = int(s.get("activateRate", 30) or 30)
+            canceled = self._calc_cancel_effects(u, tgt, s, "buff", cancel_rate, 3)
+            for name in canceled:
+                tgt.active_buffs.pop(name, None) if isinstance(tgt.active_buffs, dict) else None
+                tgt.drafted_buffs = [b for b in getattr(tgt, "drafted_buffs", []) if b != name]
+        # --- единый механизм баффов: навешиваем бафф на кастера u (или цель tgt для SELF) ---
+        is_damage_cat = s.get("category") in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain")
+        is_ctrl = bool(fx_names & {"Stun","Sleep","Root","Fear","Paralyze","Confuse","Mute","PhysicalMute","Anchor","Silence","Slow","Gloom","Cancel","Dispel","Unsummon","Debuff"})
+        is_heal = bool(fx_names & {"Heal","HealPercent","RestoreHp"}) or "Heal" in name
+        is_song_dance = s.get("targetType") == "PARTY" or "Song of " in name or "Dance of " in name
+        is_buff = (
+            s.get("category") == "Buff"
+            or (s.get("operateType") == "A2" and s.get("targetType") in ("SELF","ONE","PARTY_MEMBER","PARTY")
+                and not is_damage_cat and not is_ctrl and not is_heal)
+            or is_song_dance
+        )
+        if is_buff:
+            buff_owner = u  # бафф всегда навешивается на кастера
+            bname = s.get("name") or ""
+            # abnormalType: запрет стака однотипных баффов/тотемов — снять старый бафф с таким же abnormalType
+            ab_type = s.get("abnormalType", "")
+            if ab_type:
+                for old_name in list(buff_owner.active_buffs.keys()):
+                    old_s = None
+                    # ищем старый бафф по abnormalType в скиллах кастера или в пуле
+                    for cand in (buff_owner.skills or []):
+                        if cand.get("name") == old_name and (cand.get("abnormalType", "") or "") == ab_type:
+                            old_s = cand
+                            break
+                    if old_s is None and old_name in OLY_BUFF_POOL:
+                        cand = OLY_BUFF_POOL[old_name]
+                        if (cand.get("abnormalType", "") or "") == ab_type:
+                            old_s = cand
+                    if old_s is not None:
+                        # снять старый бафф и откатить его стат-модификаторы
+                        buff_owner.active_buffs.pop(old_name, None)
+                        buff_owner.drafted_buffs = [b for b in getattr(buff_owner, "drafted_buffs", []) if b != old_name]
+                        for stat, op, val in buff_owner.active_buff_mods.pop(old_name, []):
+                            if op == "add":
+                                cur = getattr(buff_owner, stat, 0.0)
+                                setattr(buff_owner, stat, cur - val)
+                            elif op == "mul":
+                                cur = getattr(buff_owner, stat, 1.0)
+                                setattr(buff_owner, stat, cur / val if val != 0 else cur)
+            if bname and bname not in buff_owner.active_buffs:
+                abn = float(s.get("abnormalTime") or 0) * 1000.0
+                short_limits = {"Dash","Ultimate Evasion","Zealot","Frenzy","Angelic Icon","Mirage","Ultimate Defense"}
+                floor = 30000.0 if bname in short_limits else 1200000.0
+                buff_owner.active_buffs[bname] = max(abn, floor)
+                # применить стат-модификаторы из эффектов (если ещё не висел)
+                mods = []
+                for fx in (s.get("effects") or []):
+                    if not isinstance(fx, dict):
+                        continue
+                    stat = fx.get("stat"); op = fx.get("op"); val = float(fx.get("value", 0.0) or 0.0)
+                    if not stat or not op or val == 0:
+                        continue
+                    if op == "add":
+                        cur = getattr(buff_owner, stat, 0.0)
+                        setattr(buff_owner, stat, cur + val)
+                    elif op == "mul":
+                        cur = getattr(buff_owner, stat, 1.0)
+                        setattr(buff_owner, stat, cur * val)
+                    mods.append((stat, op, val))
+                buff_owner.active_buff_mods[bname] = mods
+                if s.get("operateType") == "T" or bname in TOGGLE_NAMES:
+                    buff_owner.toggle_cd[bname] = 180000.0
+        # бонус за баффы в фазе подготовки (тогглы и саммоны уже начислены выше)
+        if self.t * DT < PREP_MS and is_buff and not ("Summon" in fx_names or "Cubic" in name):
+            u.step_bonus += 0.12
+        return hp_dmg
+
+    def _npc_pos(self, u):
+        return NPC_POS_AGENT if u is self.agent else NPC_POS_ENEMY
+
+    def _dist_npc(self, u):
+        nx, ny = self._npc_pos(u)
+        return math.hypot(u.x - nx, u.y - ny)
+
+    def _step_unit(self, u, act, e):
+        # --- таймер регенерации HP/MP/CP (HP_REGENERATE_PERIOD = 3000 мс) ---
+        u.regen_timer += DT
+        u._moving = 1 <= act <= 8 and u.root <= 0
+        if u.regen_timer >= HP_REGENERATE_PERIOD:
+            u.regen_timer -= HP_REGENERATE_PERIOD
+            hp_r = self._calc_regen(u, "hp")
+            mp_r = self._calc_regen(u, "mp")
+            cp_r = self._calc_regen(u, "cp")
+            u.hp = min(u.max_hp, u.hp + hp_r)
+            u.mp = min(u.max_mp, u.mp + mp_r)
+            u.cp = min(u.max_cp, u.cp + cp_r)
+        if u.cast:
+            i, end = u.cast
+            s = u.skills[i]
+            if s["targetType"] != "SELF" and not u.los(e):
+                u.cast = None  # срыв каста за колонной, MP не возвращается
+            elif self.t * DT >= end:
+                tgt = u if s["targetType"] == "SELF" else e
+                if s["targetType"] == "SELF" or (u.dist(tgt) <= (s.get("range") or float("inf")) and u.los(tgt)):
+                    if tgt.mirage > 0 and self.rng.random() < 0.40:
+                        pass  # Mirage: шанс сбить каст атакующего
+                    else:
+                        u.cast = None
+                        u.cd[i] = 0.0 if s.get("operateType") == "T" else s.get("reuse_ms") or 0.0  # КД перед _apply() (у toggl нет навыкового КД)
+                        hp_dmg = self._apply(u, s, tgt)
+                        u.damage_dealt += hp_dmg
+                        # --- мгновенный откат скилла (calcSkillMastery) ---
+                        if s.get("operateType") != "T" and self._calc_skill_mastery(u, s):
+                            u.cd[i] = 0.0
+                        u.skills_used += 1
+                        if s.get("category") in ("PhysicalDamage", "Blow") and not s.get("isMagic", True):
+                            u.auto_attacking = True  # после физ. скила продолжаем бить с руки (F1 зажата)
+                u.cast = None  # гарантированный сброс каста
+                if s.get("operateType") != "T" and u.cd[i] <= 0:
+                    u.cd[i] = s.get("reuse_ms") or 0.0  # КД если цель недостижима / мирж блокировал (у toggl нет навыкового КД)
+        elif u.stun <= 0:
+            if 1 <= act <= 8 and u.root <= 0:
+                vx, vy = DIRS[act]
+                u.facing = math.atan2(vy, vx)
+                dx, dy = e.x - u.x, e.y - u.y
+                d = math.hypot(dx, dy) or 1.0
+                if vx * dx / d + vy * dy / d < -0.2:
+                    u.auto_attacking = False  # отбегание/кайт прерывает зажатую F1
+                u.x, u.y = move_vec(u.x, u.y, vx, vy, u.eff_speed() / 15.0)
+            elif act == 9:
+                u.auto_attacking = True  # зажата F1 — флаг защёлкивается независимо от дистанции/КД
+                if not (DRAFT_MS <= self.t * DT < PREP_MS) and u.auto_cd <= 0 and u.dist(e) <= u.auto_range:
+                    u.facing = math.atan2(e.y - u.y, e.x - u.x)
+                    p_atk = u.p_atk
+                    ss_boost = 2.0
+                    dmg = (76.0 * (p_atk * ss_boost)) / e.eff_p_def()
+                    if self._calc_hit_miss(u, e):
+                        u.last_attacks.append("уворот")  # промах автоатакой (calcHitMiss)
+                    else:
+                        shld = self._calc_shld_use(u, e)
+                        is_crit = self._calc_crit(u, e)  # calcCrit для автоатаки
+                        if is_crit:
+                            dmg *= 2.0
+                        if shld == 2:
+                            u.last_attacks.append("идеал. блок -1")
+                        elif shld == 1:
+                            u.last_attacks.append(f"блок -{int(dmg)}")
+                        else:
+                            u.last_attacks.append(f"крит {int(dmg)}!" if is_crit else f"{int(dmg)}")
+                        hp_dmg = self._hit(u, e, dmg)
+                        u.damage_dealt += hp_dmg
+                    u.last_attacks = u.last_attacks[-4:]
+                    u.auto_cd = 300000.0 / u.atk_spd
+            elif 10 <= act < 10 + len(u.skills) and self._ready(u, act - 10):
+                s = u.skills[act - 10]; mp_cost = float(s.get("mp") or 0); u.mp = max(0.0, u.mp - mp_cost); u.mp_spent += mp_cost
+                u.facing = math.atan2(e.y - u.y, e.x - u.x)
+                if s.get("operateType") == "T":
+                    ticks = 0
+                elif s.get("cast_ms") is None or s.get("cast_ms", 0) <= 0:
+                    ticks = 1
+                else:
+                    ticks = max(1, round(s["cast_ms"] / 100.0))
+                u.cast = (act - 10, self.t * DT + ticks * 100.0)
+        if u.pet_hp > 0 and u.alive and u.pet_patk > 0 and self.t * DT >= PREP_MS:
+            pd = math.hypot(e.x - u.pet_x, e.y - u.pet_y) or 1.0
+            if pd > 45.0:
+                u.pet_x, u.pet_y = move_vec(u.pet_x, u.pet_y, (e.x - u.pet_x)/pd, (e.y - u.pet_y)/pd, u.pet_spd / 15.0)
+            elif u.pet_cd <= 0:
+                dmg = 70.0 * u.pet_patk * 2.0 / e.eff_p_def()
+                is_crit = self._calc_crit(u, e)
+                if is_crit:
+                    dmg *= 2.0
+                if self._calc_hit_miss(u, e):
+                    u.last_attacks.append("самон уворот")
+                else:
+                    shld = self._calc_shld_use(u, e)
+                    if shld == 2:
+                        u.last_attacks.append("самон идеал. блок -1")
+                    elif shld == 1:
+                        u.last_attacks.append(f"самон блок -{int(dmg)}")
+                    else:
+                        u.last_attacks.append(f"самон крит {int(dmg)}!" if is_crit else f"самон -{int(dmg)}")
+                hp_dmg = self._hit(u, e, dmg)
+                u.damage_dealt += hp_dmg
+                u.last_attacks = u.last_attacks[-4:]
+                u.pet_cd = u.pet_atk_cd if u.pet_atk_cd > 0 else 1200.0
+        for j in range(len(u.cd)): u.cd[j] = max(0.0, (u.cd[j] or 0.0) - DT)
+        for attr in ("auto_cd","atk_cd","stun","root","silence","ud","gloom","slow","tp","pet_cd","fear","anchor","dash","ue","zealot","frenzy","angelic","mirage"):
+            setattr(u, attr, max(0.0, getattr(u, attr) - DT))
+        # тик антиспам-паузы тогглов и списание маны за активные тогглы (~2.0 MP/тик на каждый)
+        for name in list(u.toggle_cd.keys()):
+            u.toggle_cd[name] = max(0.0, u.toggle_cd[name] - DT)
+        if u.active_toggles:
+            for _ in list(u.active_toggles):
+                u.mp = max(0.0, u.mp - 2.0)
+            if u.mp <= 0.0:
+                # маны кончилась — автоматически выключаем все тогглы и откатываем их статы
+                for name in list(u.active_toggles):
+                    u.active_toggles.discard(name)
+                    for stat, op, val in u.toggle_mods.pop(name, []):
+                        if op == "add":
+                            cur = getattr(u, stat, 0.0)
+                            setattr(u, stat, cur - val)
+                        elif op == "mul":
+                            cur = getattr(u, stat, 1.0)
+                            setattr(u, stat, cur / val if val != 0 else cur)
+        # тик активных баффов (уменьшение времени и откат модов при спадании)
+        for name in list(u.active_buffs.keys()):
+            u.active_buffs[name] = max(0.0, u.active_buffs[name] - DT)
+        for name in [n for n, r in u.active_buffs.items() if r <= 0]:
+            for stat, op, val in u.active_buff_mods.pop(name, []):
+                if op == "add":
+                    cur = getattr(u, stat, 0.0)
+                    setattr(u, stat, cur - val)
+                elif op == "mul":
+                    cur = getattr(u, stat, 1.0)
+                    setattr(u, stat, cur / val if val != 0 else cur)
+            u.active_buffs.pop(name, None)
+        # тик активных дебаффов (уменьшение времени антиспам-таймера)
+        for name in list(u.active_debuffs.keys()):
+            u.active_debuffs[name] = max(0.0, u.active_debuffs[name] - DT)
+        for name in [n for n, r in u.active_debuffs.items() if r <= 0]:
+            u.active_debuffs.pop(name, None)
+
+    def _draft_pick(self, u):
+        prio = ARCHETYPE_PRIO.get(u.archetype.split("_")[0], ARCHETYPE_PRIO["MAGE"])
+        for b_idx in prio:
+            if b_idx not in u.drafted_buffs:
+                return b_idx
+        return None
+
+    def _apply_buffs(self, u):
+        old_hp, old_mp, old_cp = u.max_hp, u.max_mp, u.max_cp
+        for b_idx in u.drafted_buffs:
+            buff = OLY_BUFF_POOL[BUFF_IDS[b_idx]]
+            bname = buff.get("name") or ""
+            ab_type = buff.get("abnormalType", "") or ""
+            # abnormalType: запрет стака — снять старый бафф драфта с таким же abnormalType
+            if ab_type:
+                for old_name in list(u.active_buffs.keys()):
+                    old_s = None
+                    for cand in (u.skills or []):
+                        if cand.get("name") == old_name and (cand.get("abnormalType", "") or "") == ab_type:
+                            old_s = cand
+                            break
+                    if old_s is None and old_name in OLY_BUFF_POOL:
+                        cand = OLY_BUFF_POOL[old_name]
+                        if (cand.get("abnormalType", "") or "") == ab_type:
+                            old_s = cand
+                    if old_s is not None:
+                        u.active_buffs.pop(old_name, None)
+                        u.drafted_buffs = [b for b in getattr(u, "drafted_buffs", []) if b != old_name]
+                        for stat, op, val in u.active_buff_mods.pop(old_name, []):
+                            if op == "add":
+                                cur = getattr(u, stat, 0.0)
+                                setattr(u, stat, cur - val)
+                            elif op == "mul":
+                                cur = getattr(u, stat, 1.0)
+                                setattr(u, stat, cur / val if val != 0 else cur)
+            if bname and bname not in u.active_buffs:
+                u.active_buffs[bname] = float(buff.get("abnormalTime", 0) or 0) * 1000.0
+                mods = []
+                for eff in buff.get("effects", []):
+                    stat = eff.get("stat"); op = eff.get("op"); val = float(eff.get("value", 0.0))
+                    if not stat or not op or val == 0:
+                        continue
+                    if op == "add":
+                        cur = getattr(u, stat, 0.0)
+                        setattr(u, stat, cur + val)
+                    elif op == "mul":
+                        cur = getattr(u, stat, 1.0)
+                        setattr(u, stat, cur * val)
+                    mods.append((stat, op, val))
+                u.active_buff_mods[bname] = mods
+        if old_hp > 0:
+            u.hp = min(u.max_hp, u.hp * u.max_hp / old_hp)
+        if old_mp > 0:
+            u.mp = min(u.max_mp, u.mp * u.max_mp / old_mp)
+        if old_cp > 0:
+            u.cp = min(u.max_cp, u.cp * u.max_cp / old_cp)
+        for s in u.skills:
+            if s.get("cast_ms") is None or s.get("reuse_ms") is None:
+                continue
+            spd = u.m_atk_spd if s.get("isMagic") else u.atk_spd
+            base_spd = u.base_m_atk_spd if s.get("isMagic") else u.base_atk_spd
+            if spd > 0 and base_spd > 0:
+                r = base_spd / spd
+                s["cast_ms"] = s["cast_ms"] * r
+                s["reuse_ms"] = s["reuse_ms"] * r
+
+    def _calc_regen(self, u, kind):
+        """Реген HP/MP/CP за один период 3000 мс по формулам Formulas.java (calcHpRegen/calcMpRegen/calcCpRegen)."""
+        lvl = u.level
+        # Упрощённые бонусы уровня и статов (CON/MEN/WIT) как в L2 Interlude
+        level_mod = 1.0 + max(0, lvl - 70) * 0.02
+        stat_bonus = 1.0 + max(0, lvl - 70) * 0.03  # CON/MEN/WIT бонус к регену
+
+        if kind == "hp":
+            init = u.base_hp_regen * level_mod * stat_bonus  # CON бонус
+        elif kind == "mp":
+            init = u.base_mp_regen * level_mod * stat_bonus  # MEN бонус
+        else:  # cp
+            init = u.base_cp_regen * level_mod * stat_bonus  # CON бонус
+
+        # Модификатор движения/состояния (аналог isSitting / isMoving / isRunning)
+        if u.sitting:
+            init *= 1.5  # сидение
+        elif not u._moving:
+            init *= 1.1  # стоянка на месте
+        else:
+            init *= 0.7  # бег
+
+        # Relax бафф: ускоренная регенерация
+        if u.active_buffs.get("Relax", 0) > 0:
+            init *= 2.0
+
+        return max(1.0, init)
+
+    def _script_ai(self, u, e):
+        mask = self.action_masks(u, e)
+        dx, dy = e.x - u.x, e.y - u.y
+        d = math.hypot(dx, dy) or 1.0
+        best_dir = lambda tx, ty: max(range(1, 9), key=lambda k: DIRS[k][0]*tx + DIRS[k][1]*ty)
+
+        def fx_names(s):
+            fxs = s.get("effects") or []
+            return {fx.get("name") for fx in fxs if isinstance(fx, dict)} | {str(fx) for fx in fxs if not isinstance(fx, dict)}
+
+        # --- драфт: выбор баффа раз в ~1.6 сек в первые 15.0 сек ---
+        if self.t * DT < DRAFT_MS:
+            if self.t >= self._next_draft_tick:
+                for b_idx in range(len(BUFF_IDS)):
+                    if mask[DRAFT_ACTION_OFFSET + b_idx]:
+                        self._next_draft_tick += DRAFT_TICK_INTERVAL
+                        return DRAFT_ACTION_OFFSET + b_idx
+            return 0  # ждать до следующего выбора
+        # --- самоподготовка 15.0–30.0 сек: без движения и атак ---
+        if DRAFT_MS <= self.t * DT < PREP_MS:
+            for i, s in enumerate(u.skills[:MAX_SK]):
+                if mask[10 + i]:
+                    return 10 + i
+            return 0  # ждать/копить MP
+
+        # --- призвать саммона, если ещё не призван ---
+        if u.pet_hp <= 0.0:
+            for i, s in enumerate(u.skills):
+                if mask[10 + i] and "Summon" in fx_names(s) and s.get("summon"):
+                    return 10 + i
+
+        # --- приоритет баффов на старте: кастуем бафф, если его нет в active_buffs/drafted_buffs ---
+        BUFF_PRIORITY = ("Arcane Wisdom", "Arcane Power", "Vicious Stance", "Transfer Pain", "Parry Stance", "Fortitude", "Defense Aura", "Guard Stance", "Riposte Stance", "Focus Skill Mastery", "Accuracy", "Soul Guard", "War Frenzy", "Fist Fury", "Polearm Accuracy")
+        for i, s in enumerate(u.skills):
+            if not mask[10 + i]:
+                continue
+            name = s.get("name", "")
+            if name in BUFF_PRIORITY and name not in u.active_buffs and name not in u.drafted_buffs:
+                if s.get("targetType") == "SELF":
+                    return 10 + i
+
+        # --- готовые SELF-баффы и лимиты (лечение, UD, лимиты на <=30% HP) ---
+        for i, s in enumerate(u.skills):
+            if not mask[10 + i] or s.get("targetType") != "SELF":
+                continue
+            names = fx_names(s)
+            if "Heal" in names and u.hp < u.max_hp * 0.50:
+                return 10 + i
+            if "UD" in names and u.hp < u.max_hp * 0.35:
+                return 10 + i
+            if s.get("name") in ("Frenzy", "Zealot", "Guts", "Angelic Icon") and u.hp <= u.max_hp * 0.30:
+                return 10 + i
+
+        # --- дистанционный бой (маг / лук / саммонер: макс. ренж > 300) ---
+        max_rng = max([u.auto_range] + [s.get("range") or 0 for s in u.skills])
+        if max_rng > 300:
+            if d < 350 and u.root <= 0:  # кайти при сближении
+                return best_dir(-dx / d, -dy / d)
+            if d > 350 or not u.los(e):  # сближаться, если далеко или нет линии обзора
+                return best_dir(dx / d, dy / d) if u.root <= 0 else 0
+            for i in range(len(u.skills)):
+                if mask[10 + i]:
+                    return 10 + i
+            if mask[9]:
+                return 9
+            return 0
+
+        # --- ближний бой: сблизиться и бить скиллами / автоатакой ---
+        if d <= 65:
+            for i, s in enumerate(u.skills):
+                if not mask[10 + i]:
+                    continue
+                names = fx_names(s)
+                if s.get("name") == "Augment: Prominence" or "MagicalDamage" in names or "PhysicalDamage" in names or "Blow" in names or "Debuff" in names:
+                    return 10 + i
+            if mask[9]:
+                return 9
+        if d > 45:
+            # движение строго к врагу; move_vec обходит колонну по касательной, если нет LOS
+            return best_dir(dx / d, dy / d) if u.root <= 0 else 0
+        return 0
+
+    def _raycast(self, u, n_rays=16, max_dist=250.0, step=20.0):
+        out = []
+        for k in range(n_rays):
+            ang = k * 2.0 * math.pi / n_rays
+            vx, vy = math.cos(ang), math.sin(ang)
+            hit = 1.0
+            d = step
+            while d <= max_dist:
+                px, py = u.x + vx * d, u.y + vy * d
+                if math.hypot(px, py) >= R_A - u.rad:
+                    hit = d / max_dist
+                    break
+                blocked = False
+                for cx, cy, cr in self.pillars:
+                    if math.hypot(px - cx, py - cy) <= cr + u.rad:
+                        blocked = True
+                        break
+                if blocked:
+                    hit = d / max_dist
+                    break
+                d += step
+            out.append(hit)
+        return out
+
+    def _random_pillars(self):
+        n = self.rng.randint(2, 4)
+        pillars = []
+        starts = [(self.agent.x, self.agent.y), (self.enemy.x, self.enemy.y)]
+        for _ in range(n * 60):
+            cr = float(self.rng.uniform(30.0, 70.0))
+            max_rc = R_A - cr - 40.0
+            if max_rc <= 30.0:
+                continue
+            rc = self.rng.uniform(30.0, max_rc)
+            ang = self.rng.uniform(0.0, 2.0 * math.pi)
+            cx, cy = rc * math.cos(ang), rc * math.sin(ang)
+            ok = True
+            for sx, sy in starts:
+                if math.hypot(cx - sx, cy - sy) <= cr + 40.0:
+                    ok = False
+                    break
+            if not ok:
+                continue
+            for px, py, pr in pillars:
+                if math.hypot(cx - px, cy - py) <= cr + pr + 20.0:
+                    ok = False
+                    break
+            if ok:
+                pillars.append((cx, cy, cr))
+                if len(pillars) >= n:
+                    break
+        if not pillars:
+            pillars = [(-150.0, 0.0, 42.0), (150.0, 0.0, 42.0)]
+        return pillars
+
+    def _get_obs(self, u=None, e=None):
+        if u is None or e is None:
+            u, e = self.agent, self.enemy
+        if u is None or e is None:
+            # среда ещё не сброшена — вернуть нулевой вектор правильной длины
+            return np.zeros(self.observation_space.shape[0], dtype=np.float32)
+        t_ms = self.t * DT
+        base = [
+            u.hp / u.max_hp, u.mp / u.max_mp, u.cp / max(u.max_cp, 1.0),
+            e.hp / e.max_hp, e.mp / e.max_mp, e.cp / max(e.max_cp, 1.0),
+            u.x / R_A, u.y / R_A, e.x / R_A, e.y / R_A,
+            u.dist(e) / R_A,
+            1.0 if t_ms < PREP_MS else 0.0,                                   # фаза подготовки/боя (<30 сек)
+            # свой НПЦ-менеджер: относительный вектор до него и доля взятых у него баффов
+            ((NPC_POS_AGENT[0] - u.x) if u is self.agent else (NPC_POS_ENEMY[0] - u.x)) / R_A,
+            ((NPC_POS_AGENT[1] - u.y) if u is self.agent else (NPC_POS_ENEMY[1] - u.y)) / R_A,
+            len(u.drafted_buffs) / NPC_BUFF_MAX,                              # доля НПЦ-баффов [0..1]
+            max(0.0, ROUND_MS - t_ms) / ROUND_MS,                              # остаток времени раунда
+            u.charges / 7.0, e.charges / 7.0,                                  # заряды Тира/Глада
+            float(u.pet_hp > 0), u.pet_hp / max(u.pet_max_hp, 1.0), float(u.pet_corpse),  # пета u
+            float(e.pet_hp > 0), e.pet_hp / max(e.pet_max_hp, 1.0), float(e.pet_corpse),  # пета e
+            len(u.active_cubics) / 5.0, len(e.active_cubics) / 5.0,           # активные кубики
+            # флаги эффектов / контроля / стоек (u)
+            float(u.stun > 0), float(u.root > 0), float(u.silence > 0), float(u.fear > 0),
+            float(u.anchor > 0), float(u.gloom > 0), float(u.slow > 0), float(u.ud > 0),
+            float(u.dash > 0), float(u.zealot > 0), float(u.frenzy > 0), float(u.angelic > 0),
+            float(u.mirage > 0), float(u.ue > 0), float(u.sitting),
+            # флаги эффектов / контроля / стоек (e)
+            float(e.stun > 0), float(e.root > 0), float(e.silence > 0), float(e.fear > 0),
+            float(e.anchor > 0), float(e.gloom > 0), float(e.slow > 0), float(e.ud > 0),
+            float(e.dash > 0), float(e.zealot > 0), float(e.frenzy > 0), float(e.angelic > 0),
+            float(e.mirage > 0), float(e.ue > 0), float(e.sitting),
+        ]
+        base += self._raycast(u)
+        dist_ue = u.dist(e)
+        los_ue = u.los(e)
+        dmg_cats = ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain")
+        ctrl_effs = {"Stun", "Sleep", "Root", "Fear", "Paralyze", "Confuse", "Mute",
+                     "PhysicalMute", "Bluff", "Anchor", "Petrification", "TargetCancel", "Cancel",
+                     "Silence", "Slow", "Gloom", "Dispel", "Unsummon"}
+        sk = []
+        for i in range(45):  # паспорт скиллов: 45 слотов × 16 признаков
+            if i >= len(u.skills):
+                sk += [0.0] * 16
+                continue
+            s = u.skills[i]
+            sname = s.get("name") or ""
+            mp = s.get("mp") or 0.0
+            power = s.get("power") or 0.0
+            r = s.get("range")
+            cat = s.get("category", "")
+            fxn = {x.get("name") for x in (s.get("effects") or []) if isinstance(x, dict)}
+            is_nuke = cat in dmg_cats
+            is_heal = (cat == "Heal") or ("Heal" in sname) or bool(fxn & {"Heal", "HealPercent", "RestoreHp"})
+            is_buff = cat in ("SelfBuff", "Buff", "Toggle") or s.get("targetType") == "PARTY" or "Song of " in sname or "Dance of " in sname
+            is_debuff = (cat == "Debuff") or ("Debuff" in fxn)
+            is_control = bool(fxn & ctrl_effs)
+            is_summon_pet = cat == "Summon"
+            is_cubic = "Cubic" in sname
+            is_toggle = (s.get("operateType") == "T") or (cat == "Toggle")
+            is_charge_builder = sname in CHARGE_BUILD_SKILLS
+            already_active = (sname in u.active_toggles) or (sname in u.active_cubics) or (sname in u.active_buffs)
+            cd_ready = 1.0 if (u.cd[i] <= 0 and u.cast is None and u.stun <= 0 and u.silence <= 0) else 0.0
+            mp_enough = 1.0 if u.mp >= mp else 0.0
+            mp_cost_ratio = mp / max(u.max_mp, 1.0)
+            range_ok = 1.0 if (r is None or dist_ue <= float(r)) and los_ue else 0.0
+            power_norm = min(2.0, power / 150.0)
+            sk += [
+                1.0,            # slot_exists
+                cd_ready,       # cd_ready
+                mp_enough,      # mp_enough
+                mp_cost_ratio,  # mp_cost_ratio
+                range_ok,       # range_ok
+                power_norm,     # power_norm
+                1.0 if is_nuke else 0.0,           # is_nuke
+                1.0 if is_heal else 0.0,           # is_heal
+                1.0 if is_buff else 0.0,           # is_buff
+                1.0 if is_debuff else 0.0,         # is_debuff
+                1.0 if is_control else 0.0,        # is_control
+                1.0 if is_summon_pet else 0.0,     # is_summon_pet
+                1.0 if is_cubic else 0.0,          # is_cubic
+                1.0 if is_toggle else 0.0,         # is_toggle
+                1.0 if is_charge_builder else 0.0, # is_charge_builder
+                1.0 if already_active else 0.0,    # already_active
+            ]
+        return np.array(base + sk, dtype=np.float32)
+
+    def step(self, action):
+        a, e = self.agent, self.enemy
+        hp_dmg = 0.0
+        e_hp_dmg = 0.0
+        t_ms = self.t * DT
+        # --- фаза подготовки у НПЦ: 0.0–30.0 сек, ворота закрыты ---
+        if t_ms < PREP_MS:
+            reward = 0.0
+            act = int(action)
+            # оба бойца полноценно шагают (_step_unit) с 0-й секунды: движение, скиллы, реген
+            if a.alive:
+                self._step_unit(a, act, e)
+            e_act = 0
+            if e.alive:
+                self._step_unit(e, e_act, a)
+            if t_ms < 10000.0 and self.t >= self._next_draft_tick:
+                # оба бойца берут баффы у своих НПЦ (авто-драфт, по 1 баффу каждые ~1.8 сек)
+                any_drafted = False
+                for u, is_agent in ((a, True), (e, False)):
+                    if len(u.drafted_buffs) < NPC_BUFF_MAX:
+                        bidx = self._draft_pick(u)
+                        if bidx is not None:
+                            u.drafted_buffs.append(bidx)
+                            if is_agent:
+                                reward += NPC_BUFF_REWARD
+                            self._apply_buffs(u)
+                            any_drafted = True
+                if any_drafted:
+                    self._next_draft_tick += DRAFT_TICK_INTERVAL
+            # авто-призыв саммона в подготовке, если питомец мёртв
+            for u in (a, e):
+                if u.alive and u.pet_hp <= 0.0:
+                    for i, s in enumerate(u.skills[:MAX_SK]):
+                        if s.get("category") == "Summon" and s.get("summon") and u.cd[i] <= 0 and u.mp >= (s.get("mp") or 0):
+                            u.mp = max(0.0, u.mp - float(s.get("mp") or 0))
+                            u.mp_spent += float(s.get("mp") or 0)
+                            self._apply(u, s, u)
+                            u.cd[i] = s.get("reuse_ms") or 0.0
+                            break
+            self.t += 1
+            if t_ms + DT >= PREP_MS:
+                # ворота открываются — применяем все взятые у НПЦ баффы перед выходом на арену
+                self._apply_buffs(a)
+                self._apply_buffs(e)
+            return self._get_obs(a, e), reward, False, False, {"winner": None}
+        ha, he = a.hp, e.hp
+        ca, ce = a.cp, e.cp
+        prev_dist = a.dist(e)
+        if self.use_self_play:
+            e_act, _ = self.opp_model.predict(self._get_obs(e, a), action_masks=self.action_masks(e, a), deterministic=False)
+        else:
+            e_act = self._script_ai(e, a)
+        if a.alive: self._step_unit(a, int(action), e)
+        if e.alive: self._step_unit(e, int(e_act), a)
+        self.t += 1
+        prep_phase = DRAFT_MS <= t_ms < PREP_MS
+        # --- автоатака (зажатая F1) в конце тика для обоих бойцов ---
+        for u, tgt in ((a, e), (e, a)):
+            if not u.alive or not tgt.alive:
+                continue
+            if (u.auto_attacking and u.cast is None and not prep_phase
+                    and u.stun <= 0 and getattr(u, "sleep", 0) <= 0
+                    and u.fear <= 0 and u.anchor <= 0
+                    and u.atk_cd <= 0
+                    and u.dist(tgt) <= u.auto_range
+                    and u.los(tgt)):
+                u.facing = math.atan2(tgt.y - u.y, tgt.x - u.x)
+                dmg = 70.0 * u.p_atk / tgt.eff_p_def()
+                if self._calc_hit_miss(u, tgt):
+                    pass  # промах автоатакой (calcHitMiss)
+                else:
+                    if self._calc_crit(u, tgt):  # calcCrit для автоатаки
+                        dmg *= 2.0
+                    hp_dmg = self._hit(u, tgt, dmg)
+                    u.damage_dealt += hp_dmg
+                if hp_dmg > 0 and self._first_blood is None:
+                    self._first_blood = "agent" if u is a else "enemy"
+                u.atk_cd = 500000.0 / max(u.atk_spd, 100.0)
+        dist = a.dist(e)
+        dmg_a = (he - e.hp) + (ce - e.cp)
+        dmg_e = (ha - a.hp) + (ca - a.cp)
+        self._dmg_a_total += max(dmg_a, 0.0)
+        self._dmg_e_total += max(dmg_e, 0.0)
+        term = not a.alive or not e.alive
+        trunc = self.t >= MAX_STEPS
+        # урон по врагу: за 100% пула CP+HP ровно +1.0
+        r = dmg_a / max(e.max_hp + e.max_cp, 1.0)
+        # стимул для милишников сжимать дистанцию до автоатаки; ренждеры держат дистанцию без штрафа
+        if a.auto_range <= 80:
+            if not a.los(e) or dist > a.auto_range:
+                r += 0.025 * (prev_dist - dist) / 100.0
+                # лёгкий штраф за стойбу на дистанции без сближения
+                if dist > a.auto_range and dist >= prev_dist:
+                    r -= 0.003
+        else:
+            if not a.los(e) or dist > a.best_atk_range():
+                r += 0.005 * (prev_dist - dist) / 100.0
+        # первый удар в бою: разово +0.5 тому, кто первым нанёс урон
+        if dmg_a > 0 and self._first_blood is None:
+            r += 0.5
+            self._first_blood = "agent"
+        elif dmg_e > 0 and self._first_blood is None:
+            self._first_blood = "enemy"
+        winner = None
+        if not e.alive:
+            # победа убийством
+            r += 15.0
+            winner = "agent"
+        elif not a.alive:
+            # проигрыш / смерть: 0.0 (урон уже учтён выше)
+            winner = "enemy"
+        elif trunc:
+            if self._dmg_a_total == 0 and self._dmg_e_total == 0:
+                # ничья с 0 урона у обоих при таймауте
+                r += -15.0
+                winner = "draw"
+            elif self._dmg_a_total > self._dmg_e_total and self._dmg_a_total > 0:
+                # победа по урону при таймауте
+                r += 15.0
+                winner = "agent"
+            else:
+                winner = "enemy" if self._dmg_e_total > self._dmg_a_total else "draw"
+        info = {"winner": winner,
+                "last_attacks_a": a.last_attacks,
+                "last_attacks_e": e.last_attacks,
+                "last_heals_a": a.last_heals,
+                "last_heals_e": e.last_heals,
+                "active_toggles_a": list(a.active_toggles),
+                "active_toggles_e": list(e.active_toggles),
+                "active_debuffs_a": dict(a.active_debuffs),
+                "active_debuffs_e": dict(e.active_debuffs)}
+        if term or trunc:
+            info["fight_summary"] = {
+                "matchup": f"{a.name} vs {e.name}",
+                "winner": winner,
+                "duration_sec": self.t * DT / 1000.0,
+                "dmg_a": self._dmg_a_total,
+                "dmg_e": self._dmg_e_total,
+                "mp_a": a.mp_spent,
+                "mp_e": e.mp_spent,
+                "heal_a": a.healed,
+                "heal_e": e.healed,
+                "skills_a": a.skills_used,
+                "skills_e": e.skills_used,
+            }
+        return self._get_obs(a, e), float(r), bool(term), bool(trunc), info
