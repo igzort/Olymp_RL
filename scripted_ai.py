@@ -53,7 +53,7 @@ def choose_action(env, u, e):
         for i, _ in _summons(u, mask):
             return 10 + i
 
-    heal_thr = 0.70 if u.cls in HEAL_CLASSES else 0.50
+    heal_thr = 0.70 if u.name in HEAL_CLASSES else 0.50
     if u.hp < u.max_hp * heal_thr:
         best_i, best_p = None, -1.0
         for i, s in enumerate(u.skills):

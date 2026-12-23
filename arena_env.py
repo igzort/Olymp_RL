@@ -1429,6 +1429,9 @@ class OlympArenaEnv(gym.Env):
             float(e.mirage > 0), float(e.ue > 0), float(e.sitting),
             float(u.los(e)),
             float(e.cast is not None),
+            float(u.cast is not None),
+            float(getattr(e, "sleep", 0) > 0),
+            float(getattr(e, "paralyze", 0) > 0),
             float(any(u.cd[i] <= 0 and u.mp >= (s.get("mp") or 0) and ((s.get("category") == "Heal") or ("Heal" in (s.get("name") or ""))) for i, s in enumerate(u.skills[:MAX_SK]))),
         ]
         base += self._raycast(u)
@@ -1579,15 +1582,15 @@ class OlympArenaEnv(gym.Env):
         r = 0.0
         dmg_in = max(0.0, dmg_e)
         in_ratio = dmg_in / max(a.max_hp + a.max_cp, 1.0)
-        if a.cls in ("Cardinal", "Eva's Saint", "Shillien Saint", "Hierophant"):
+        if a.name in ("Cardinal", "Eva's Saint", "Shillien Saint", "Hierophant"):
             k_def = 1.8
-        elif a.cls in ("Archmage", "Soultaker", "Mystic Muse", "Storm Screamer", "Sagittarius", "Moonlight Sentinel", "Ghost Sentinel"):
+        elif a.name in ("Archmage", "Soultaker", "Mystic Muse", "Storm Screamer", "Sagittarius", "Moonlight Sentinel", "Ghost Sentinel"):
             k_def = 1.5
         else:
             k_def = 1.0
         r -= k_def * in_ratio
         healed = max(0.0, a.hp - ha)
-        k_heal = 1.2 if a.cls in ("Cardinal", "Eva's Saint", "Shillien Saint", "Hierophant") else 0.6
+        k_heal = 1.2 if a.name in ("Cardinal", "Eva's Saint", "Shillien Saint", "Hierophant") else 0.6
         h_rew = min(k_heal * (healed / max(a.max_hp, 1.0)), max(0.0, 2.5 - self._heal_reward_total))
         self._heal_reward_total += h_rew
         r += h_rew
