@@ -237,10 +237,11 @@ class OlympArenaEnv(gym.Env):
         # фиксированный спавн по краям круглой арены (дистанция 1000)
         self.agent = Unit(ac, SPAWN_POS_AGENT[0], SPAWN_POS_AGENT[1])   # (+500, 0)
         self.enemy = Unit(ec, SPAWN_POS_ENEMY[0], SPAWN_POS_ENEMY[1])   # (-500, 0)
-        self.use_self_play = (self.opp_model is not None) and (self.rng.random() < 0.70)
+        self.use_self_play = False
         self.t = 0
         self._next_draft_tick = 0      # следующий тик, когда разрешён выбор баффа в драфте
         self._first_blood = None
+        self._heal_reward_total = 0.0
         self._dmg_a_total = 0.0
         self._dmg_e_total = 0.0
         if self.rng.random() < 0.5:
@@ -314,6 +315,9 @@ class OlympArenaEnv(gym.Env):
                 # при MP < 40% не тратить ману на платные скиллы (кроме Clarity, Invocation, Body To Mind)
                 if allowed and u.mp < u.max_mp * 0.40 and (s.get("mp") or 0) > 0 and name not in ("Clarity", "Invocation", "Body To Mind"):
                     allowed = False
+                # Body To Mind: запрет при MP > 30% или HP < 40%
+                if name == "Body To Mind" and (u.mp / max(u.max_mp, 1.0) > 0.30 or u.hp / max(u.max_hp, 1.0) < 0.40):
+                    allowed = False
                 m[idx] = bool(allowed)
             # m[8]: ждать можно только когда все доступные скиллы подготовки прожены
             if any(m[10:]):
@@ -339,6 +343,9 @@ class OlympArenaEnv(gym.Env):
                 allowed = is_summon or is_charge or is_toggle or is_self_buff or target in ("PET", "NONE")
                 # при MP < 40% не тратить ману на платные селф-баффы (кроме Clarity, Invocation, Body To Mind)
                 if allowed and u.mp < u.max_mp * 0.40 and (s.get("mp") or 0) > 0 and name not in ("Clarity", "Invocation", "Body To Mind"):
+                    allowed = False
+                # Body To Mind: запрет при MP > 30% или HP < 40%
+                if name == "Body To Mind" and (u.mp / max(u.max_mp, 1.0) > 0.30 or u.hp / max(u.max_hp, 1.0) < 0.40):
                     allowed = False
                 m[idx] = bool(allowed)
             return m
@@ -1190,8 +1197,22 @@ class OlympArenaEnv(gym.Env):
         for name in list(u.toggle_cd.keys()):
             u.toggle_cd[name] = max(0.0, u.toggle_cd[name] - DT)
         if u.active_toggles:
-            for _ in list(u.active_toggles):
-                u.mp = max(0.0, u.mp - 2.0)
+            if u.mp / max(u.max_mp, 1.0) < 0.40:
+                # маны мало — выключаем всех тогглы и откатываем их статы (как при u.mp <= 0.0)
+                for name in list(u.active_toggles):
+                    u.active_toggles.discard(name)
+                    for stat, op, val in u.toggle_mods.pop(name, []):
+                        if op == "add":
+                            cur = getattr(u, stat, 0.0)
+                            setattr(u, stat, cur - val)
+                        elif op == "mul":
+                            cur = getattr(u, stat, 1.0)
+                            setattr(u, stat, cur / val if val != 0 else cur)
+            else:
+                for name in list(u.active_toggles):
+                    s = next((sk for sk in u.skills if sk.get("name") == name), None)
+                    mp_tick = max(0.05, float(s.get("mp") or 10.0) * 0.005)
+                    u.mp = max(0.0, u.mp - mp_tick)
             if u.mp <= 0.0:
                 # маны кончилась — автоматически выключаем все тогглы и откатываем их статы
                 for name in list(u.active_toggles):
@@ -1316,86 +1337,8 @@ class OlympArenaEnv(gym.Env):
         return max(1.0, init)
 
     def _script_ai(self, u, e):
-        mask = self.action_masks(u, e)
-        dx, dy = e.x - u.x, e.y - u.y
-        d = math.hypot(dx, dy) or 1.0
-        best_dir = lambda tx, ty: max(range(1, 9), key=lambda k: DIRS[k][0]*tx + DIRS[k][1]*ty)
-
-        def fx_names(s):
-            fxs = s.get("effects") or []
-            return {fx.get("name") for fx in fxs if isinstance(fx, dict)} | {str(fx) for fx in fxs if not isinstance(fx, dict)}
-
-        # --- драфт: выбор баффа раз в ~1.6 сек в первые 15.0 сек ---
-        if self.t * DT < DRAFT_MS:
-            if self.t >= self._next_draft_tick:
-                for b_idx in range(len(BUFF_IDS)):
-                    if mask[DRAFT_ACTION_OFFSET + b_idx]:
-                        self._next_draft_tick += DRAFT_TICK_INTERVAL
-                        return DRAFT_ACTION_OFFSET + b_idx
-            return 0  # ждать до следующего выбора
-        # --- самоподготовка 15.0–30.0 сек: без движения и атак ---
-        if DRAFT_MS <= self.t * DT < PREP_MS:
-            for i, s in enumerate(u.skills[:MAX_SK]):
-                if mask[10 + i]:
-                    return 10 + i
-            return 0  # ждать/копить MP
-
-        # --- призвать саммона, если ещё не призван ---
-        if u.pet_hp <= 0.0:
-            for i, s in enumerate(u.skills):
-                if mask[10 + i] and "Summon" in fx_names(s) and s.get("summon"):
-                    return 10 + i
-
-        # --- приоритет баффов на старте: кастуем бафф, если его нет в active_buffs/drafted_buffs ---
-        BUFF_PRIORITY = ("Arcane Wisdom", "Arcane Power", "Vicious Stance", "Transfer Pain", "Parry Stance", "Fortitude", "Defense Aura", "Guard Stance", "Riposte Stance", "Focus Skill Mastery", "Accuracy", "Soul Guard", "War Frenzy", "Fist Fury", "Polearm Accuracy")
-        for i, s in enumerate(u.skills):
-            if not mask[10 + i]:
-                continue
-            name = s.get("name", "")
-            if name in BUFF_PRIORITY and name not in u.active_buffs and name not in u.drafted_buffs:
-                if s.get("targetType") == "SELF":
-                    return 10 + i
-
-        # --- готовые SELF-баффы и лимиты (лечение, UD, лимиты на <=30% HP) ---
-        for i, s in enumerate(u.skills):
-            if not mask[10 + i] or s.get("targetType") != "SELF":
-                continue
-            names = fx_names(s)
-            if "Heal" in names and u.hp < u.max_hp * 0.50:
-                return 10 + i
-            if "UD" in names and u.hp < u.max_hp * 0.35:
-                return 10 + i
-            if s.get("name") in ("Frenzy", "Zealot", "Guts", "Angelic Icon") and u.hp <= u.max_hp * 0.30:
-                return 10 + i
-
-        # --- дистанционный бой (маг / лук / саммонер: макс. ренж > 300) ---
-        max_rng = max([u.auto_range] + [s.get("range") or 0 for s in u.skills])
-        if max_rng > 300:
-            if d < 350 and u.root <= 0:  # кайти при сближении
-                return best_dir(-dx / d, -dy / d)
-            if d > 350 or not u.los(e):  # сближаться, если далеко или нет линии обзора
-                return best_dir(dx / d, dy / d) if u.root <= 0 else 0
-            for i in range(len(u.skills)):
-                if mask[10 + i]:
-                    return 10 + i
-            if mask[9]:
-                return 9
-            return 0
-
-        # --- ближний бой: сблизиться и бить скиллами / автоатакой ---
-        if d <= 65:
-            for i, s in enumerate(u.skills):
-                if not mask[10 + i]:
-                    continue
-                names = fx_names(s)
-                if s.get("name") == "Augment: Prominence" or "MagicalDamage" in names or "PhysicalDamage" in names or "Blow" in names or "Debuff" in names:
-                    return 10 + i
-            if mask[9]:
-                return 9
-        if d > 45:
-            # движение строго к врагу; move_vec обходит колонну по касательной, если нет LOS
-            return best_dir(dx / d, dy / d) if u.root <= 0 else 0
-        return 0
+        from scripted_ai import choose_action
+        return choose_action(self, u, e)
 
     def _raycast(self, u, n_rays=16, max_dist=250.0, step=20.0):
         out = []
@@ -1484,6 +1427,9 @@ class OlympArenaEnv(gym.Env):
             float(e.anchor > 0), float(e.gloom > 0), float(e.slow > 0), float(e.ud > 0),
             float(e.dash > 0), float(e.zealot > 0), float(e.frenzy > 0), float(e.angelic > 0),
             float(e.mirage > 0), float(e.ue > 0), float(e.sitting),
+            float(u.los(e)),
+            float(e.cast is not None),
+            float(any(u.cd[i] <= 0 and u.mp >= (s.get("mp") or 0) and ((s.get("category") == "Heal") or ("Heal" in (s.get("name") or ""))) for i, s in enumerate(u.skills[:MAX_SK]))),
         ]
         base += self._raycast(u)
         dist_ue = u.dist(e)
@@ -1547,6 +1493,8 @@ class OlympArenaEnv(gym.Env):
         # --- фаза подготовки у НПЦ: 0.0–30.0 сек, ворота закрыты ---
         if t_ms < PREP_MS:
             reward = 0.0
+            prev_buffs = len(a.active_buffs) + len(a.active_cubics)
+            prev_pet = (a.pet_hp > 0)
             act = int(action)
             # оба бойца полноценно шагают (_step_unit) с 0-й секунды: движение, скиллы, реген
             if a.alive:
@@ -1578,6 +1526,10 @@ class OlympArenaEnv(gym.Env):
                             self._apply(u, s, u)
                             u.cd[i] = s.get("reuse_ms") or 0.0
                             break
+            cur_buffs = len(a.active_buffs) + len(a.active_cubics)
+            reward += 0.12 * max(0, cur_buffs - prev_buffs)
+            if not prev_pet and a.pet_hp > 0:
+                reward += 0.80
             self.t += 1
             if t_ms + DT >= PREP_MS:
                 # ворота открываются — применяем все взятые у НПЦ баффы перед выходом на арену
@@ -1591,6 +1543,8 @@ class OlympArenaEnv(gym.Env):
             e_act, _ = self.opp_model.predict(self._get_obs(e, a), action_masks=self.action_masks(e, a), deterministic=False)
         else:
             e_act = self._script_ai(e, a)
+        prev_pet = (a.pet_hp > 0)
+        prev_ctrl = sum(1 for v in (e.stun, getattr(e, "sleep", 0), e.root, e.silence, e.fear, e.anchor, getattr(e, "paralyze", 0)) if v > 0)
         if a.alive: self._step_unit(a, int(action), e)
         if e.alive: self._step_unit(e, int(e_act), a)
         self.t += 1
@@ -1622,10 +1576,34 @@ class OlympArenaEnv(gym.Env):
         dmg_e = (ha - a.hp) + (ca - a.cp)
         self._dmg_a_total += max(dmg_a, 0.0)
         self._dmg_e_total += max(dmg_e, 0.0)
+        r = 0.0
+        dmg_in = max(0.0, dmg_e)
+        in_ratio = dmg_in / max(a.max_hp + a.max_cp, 1.0)
+        if a.cls in ("Cardinal", "Eva's Saint", "Shillien Saint", "Hierophant"):
+            k_def = 1.8
+        elif a.cls in ("Archmage", "Soultaker", "Mystic Muse", "Storm Screamer", "Sagittarius", "Moonlight Sentinel", "Ghost Sentinel"):
+            k_def = 1.5
+        else:
+            k_def = 1.0
+        r -= k_def * in_ratio
+        healed = max(0.0, a.hp - ha)
+        k_heal = 1.2 if a.cls in ("Cardinal", "Eva's Saint", "Shillien Saint", "Hierophant") else 0.6
+        h_rew = min(k_heal * (healed / max(a.max_hp, 1.0)), max(0.0, 2.5 - self._heal_reward_total))
+        self._heal_reward_total += h_rew
+        r += h_rew
+        if not prev_pet and a.pet_hp > 0:
+            r += 0.30
+        cur_ctrl = sum(1 for v in (e.stun, getattr(e, "sleep", 0), e.root, e.silence, e.fear, e.anchor, getattr(e, "paralyze", 0)) if v > 0)
+        if cur_ctrl > prev_ctrl:
+            r += 0.15 * (cur_ctrl - prev_ctrl)
         term = not a.alive or not e.alive
         trunc = self.t >= MAX_STEPS
         # урон по врагу: за 100% пула CP+HP ровно +1.0
-        r = dmg_a / max(e.max_hp + e.max_cp, 1.0)
+        dmg_out = max(0.0, dmg_a)
+        out_ratio = dmg_out / max(e.max_hp + e.max_cp, 1.0)
+        r += 2.0 * out_ratio + 4.0 * (out_ratio ** 2)
+        if a.auto_range <= 80 and dmg_out > 0 and dist <= 120:
+            r += 0.03
         # стимул для милишников сжимать дистанцию до автоатаки; ренждеры держат дистанцию без штрафа
         if a.auto_range <= 80:
             if not a.los(e) or dist > a.auto_range:
@@ -1635,7 +1613,9 @@ class OlympArenaEnv(gym.Env):
                     r -= 0.003
         else:
             if not a.los(e) or dist > a.best_atk_range():
-                r += 0.005 * (prev_dist - dist) / 100.0
+                r += 0.012 * (prev_dist - dist) / 100.0
+                if dist > a.best_atk_range() and dist >= prev_dist:
+                    r -= 0.002
         # первый удар в бою: разово +0.5 тому, кто первым нанёс урон
         if dmg_a > 0 and self._first_blood is None:
             r += 0.5
@@ -1645,22 +1625,27 @@ class OlympArenaEnv(gym.Env):
         winner = None
         if not e.alive:
             # победа убийством
-            r += 15.0
+            r += 10.0
             winner = "agent"
         elif not a.alive:
-            # проигрыш / смерть: 0.0 (урон уже учтён выше)
+            # проигрыш / смерть (урон уже учтён выше)
+            r -= 10.0
             winner = "enemy"
         elif trunc:
             if self._dmg_a_total == 0 and self._dmg_e_total == 0:
                 # ничья с 0 урона у обоих при таймауте
-                r += -15.0
+                r -= 12.0
                 winner = "draw"
-            elif self._dmg_a_total > self._dmg_e_total and self._dmg_a_total > 0:
+            elif self._dmg_a_total > self._dmg_e_total:
                 # победа по урону при таймауте
-                r += 15.0
+                r += 4.0
                 winner = "agent"
+            elif self._dmg_e_total > self._dmg_a_total:
+                r -= 4.0
+                winner = "enemy"
             else:
-                winner = "enemy" if self._dmg_e_total > self._dmg_a_total else "draw"
+                r -= 2.0
+                winner = "draw"
         info = {"winner": winner,
                 "last_attacks_a": a.last_attacks,
                 "last_attacks_e": e.last_attacks,

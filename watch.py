@@ -89,7 +89,7 @@ def _skill_name(u, i):
     if 0 <= i < len(skills):
         return skills[i].get("name", f"SK{i}")
     return f"SK{i}"
-def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None):
+def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env=None):
     """Боковая информационная панель для одного бойца."""
     pw = 270
     xc = x0 + pw // 2
@@ -122,6 +122,11 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None):
     if archetype:
         text(f"[{archetype}]", yy, small, (180, 180, 180)); yy += 16
     text(f"Побед: {wins}", yy); yy += 18
+    if x0 == 0:
+        text("[RL]", yy, small, (110, 220, 255))
+    else:
+        text("[SELF-PLAY]" if getattr(env, "use_self_play", False) else "[SCRIPT AI]", yy, small, (255, 200, 100))
+    yy += 19
     text(f"Осталось сек: {max(0.0, timer_left):.1f}", yy, small, (255, 220, 120)); yy += 24
     text("---", yy, small, (120, 120, 120)); yy += 16
 
@@ -460,8 +465,8 @@ def main():
 
         # боковые панели (слева — агент/синий, справа — враг/красный)
         hover_sink.clear()
-        draw_panel(0, env.agent, env.enemy, (70, 210, 130), agent_wins, timer_left, t_ms, hover_sink)
-        draw_panel(W - 270, env.enemy, env.agent, (220, 70, 70), enemy_wins, timer_left, t_ms, hover_sink)
+        draw_panel(0, env.agent, env.enemy, (70, 210, 130), agent_wins, timer_left, t_ms, hover_sink, env)
+        draw_panel(W - 270, env.enemy, env.agent, (220, 70, 70), enemy_wins, timer_left, t_ms, hover_sink, env)
         if hover_sink:
             sx, sy, nm, secs = hover_sink[0]
             draw_tooltip(sx, sy, nm, secs)
