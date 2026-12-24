@@ -119,7 +119,14 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
             if hovered:
                 pygame.draw.rect(screen, (255, 255, 255), rect, 2)
                 if hover_sink is not None:
-                    hover_sink.append((sx2 + EFF_SQ // 2, sy2 + EFF_SQ // 2, nm, secs))
+                    disp = nm
+                    lv = next((s.get("level") for s in getattr(u, "skills", []) if s.get("name") == nm), None)
+                    if lv is None:
+                        pool = getattr(__import__("sys").modules.get("arena_env"), "OLY_BUFF_POOL", {})
+                        lv = next((v.get("level") for v in pool.values() if isinstance(v, dict) and v.get("name") == nm), None)
+                    if lv is not None:
+                        disp = f"{nm} {lv}"
+                    hover_sink.append((sx2 + EFF_SQ // 2, sy2 + EFF_SQ // 2, disp, secs))
         if items:
             yy += rows * EFF_CELL + 6
         else:
@@ -150,8 +157,12 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
         text("[RL]", yy, small, (110, 220, 255))
     else:
         text("[SELF-PLAY]" if getattr(env, "use_self_play", False) else "[SCRIPT AI]", yy, small, (255, 200, 100))
-    yy += 19
-    text(f"Осталось сек: {max(0.0, timer_left):.1f}", yy, small, (255, 220, 120)); yy += 24
+    yy += 18
+    _tgt = getattr(u, "target", None)
+    _t_map = {None: ("Таргет: —", (150, 150, 150)), "SELF": ("Таргет: Себя", (120, 220, 120)), "PET": ("Таргет: Саммон", (190, 130, 255)), "ENEMY": ("Таргет: Враг", (240, 120, 120))}
+    _t_lbl, _t_col = _t_map.get(_tgt, (f"Таргет: {_tgt}", (200, 200, 200)))
+    text(_t_lbl, yy, small, _t_col); yy += 18
+    text(f"Осталось сек: {max(0.0, timer_left):.1f}", yy, small, (255, 220, 120)); yy += 22
     text("---", yy, small, (120, 120, 120)); yy += 16
 
     # CP / HP / MP — широкие цветные полоски (w=240, h=18) с белым текстом по центру внутри
@@ -192,8 +203,7 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
             eff_items.append((EFF_RED, nm, rem_ms / 1000.0))
     # 4) Тогглы — синие, строго в самом конце
     for nm in getattr(u, "active_toggles", set()):
-        toggle_dur = 1200.0 if t_ms < 9000 else max(0.0, 1200.0 - t_ms / 1000.0)
-        eff_items.append(((60, 140, 255), nm, toggle_dur))
+        eff_items.append(((60, 140, 255), nm, None))
     yy = eff_grid(yy, eff_items)
 
     # Полоска HP саммона и его эффекты
@@ -263,6 +273,25 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
             text(f"  {nm}: {rem:.1f}s", yy, small, (220, 120, 220)); yy += 14
     else:
         text("Кулдаунов нет", yy, small, (150, 150, 150)); yy += 14
+
+    # автоатаки (последние 4)
+    attacks = getattr(u, "last_attacks", [])
+    text("Автоатаки (4):", yy, small, (180, 220, 180)); yy += 14
+    if attacks:
+        for atk in attacks[-4:]:
+            text(f"  {atk}", yy, small, (200, 200, 200)); yy += 14
+    else:
+        text("  —", yy, small, (150, 150, 150)); yy += 14
+
+    # хилы (последние 4)
+    heals = getattr(u, "last_heals", [])
+    text("Хилы (4):", yy, small, (120, 220, 120)); yy += 14
+    if heals:
+        for h in heals[-4:]:
+            text(f"  {h}", yy, small, (180, 240, 180)); yy += 14
+    else:
+        text("  —", yy, small, (150, 150, 150)); yy += 14
+    yy += 6
 
     # --- блок "Последние 10 скиллов" в нижней части панели ---
     skill_y = H - 185

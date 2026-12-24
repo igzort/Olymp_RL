@@ -1,5 +1,5 @@
 import math
-from arena_env import DIRS, R_A, DT, PREP_MS, MAX_SK, COLS
+from arena_env import DIRS, R_A, DT, PREP_MS, MAX_SK, COLS, TARGET_ACTION_OFFSET
 
 HEAL_CLASSES = ("Cardinal", "Eva's Saint", "Shillien Saint", "Hierophant")
 SUMMON_CLASSES = ("Arcana Lord", "Elemental Master", "Spectral Master")
@@ -7,9 +7,9 @@ MAGE_CLASSES = ("Archmage", "Soultaker", "Mystic Muse", "Storm Screamer")
 ARCHER_CLASSES = ("Sagittarius", "Moonlight Sentinel", "Ghost Sentinel")
 HYBRID_ORC_CLASSES = ("Dominator", "Doomcryer")
 
-SAVE_NAMES = ("UD", "Ultimate Defense", "Vengeance", "Mirage", "Ultimate Evasion", "Arcane Shield", "Celestial Shield")
+SAVE_NAMES = ("Ultimate Defense", "Vengeance", "Ultimate Evasion", "Dodge", "Counterattack", "Mirage", "Arcane Shield")
 LIMIT_NAMES = ("Frenzy", "Zealot", "Guts", "Angelic Icon")
-CTRL_FX = ("Stun", "Sleep", "Root", "Silence", "Mute", "Fear", "Anchor", "Bluff", "Paralyze", "TargetCancel")
+CTRL_FX = ("Stun", "Sleep", "Root", "Silence", "Mute", "Fear", "Anchor", "Bluff", "Paralyze")
 DAMAGE_CATS = ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain")
 HEAL_SKIP_NAMES = ("Self Heal", "Group Heal")
 
@@ -80,16 +80,13 @@ def choose_action(env, u, e):
             cx_dir = -u.x / (math.hypot(u.x, u.y) or 1.0)
             cy_dir = -u.y / (math.hypot(u.x, u.y) or 1.0)
             return best_dir(cx_dir, cy_dir)
-        ev = getattr(u, '_evade_t', 0)
-        if ev > 0:
-            u._evade_t = ev - 1
-            return getattr(u, '_evade_dir', best_dir(tx, ty))
         if not u.los(e) and d > 80:
-            sd = -getattr(u, '_evade_sd', -1)
-            u._evade_sd = sd
-            u._evade_dir = best_dir(-sd * dy / d, sd * dx / d)
-            u._evade_t = 8
-            return u._evade_dir
+            sd = getattr(u, '_evade_sd', 0)
+            if sd == 0:
+                sd = 1 if (u.x * dy - u.y * dx) >= 0 else -1
+                u._evade_sd = sd
+            return best_dir(-sd * dy / d, sd * dx / d)
+        u._evade_sd = 0
         return best_dir(tx, ty)
 
     def ret(val):
@@ -104,6 +101,11 @@ def choose_action(env, u, e):
     if now < PREP_MS:
         for i, _ in _summons(u, mask):
             return ret(10 + i)
+        if u.target != "SELF" and mask[TARGET_ACTION_OFFSET + 0]:
+            for i, s in enumerate(u.skills[:MAX_SK]):
+                if i in getattr(u, '_prep_used', set()): continue
+                if s.get("targetType") in ("ONE", "PARTY_MEMBER") and not is_heal(s) and can_toggle(s, u):
+                    return ret(TARGET_ACTION_OFFSET + 0)
         for i, s in enumerate(u.skills):
             if 10 + i >= len(mask):
                 break
@@ -113,12 +115,12 @@ def choose_action(env, u, e):
         for i, s in enumerate(u.skills):
             if 10 + i >= len(mask):
                 break
-            if mask[10 + i] and not is_heal(s) and can_toggle(s, u):
+            if mask[10 + i] and not is_heal(s) and can_toggle(s, u) and str(s.get("name", "")) not in SAVE_NAMES and (str(s.get("name", "")) not in LIMIT_NAMES or now >= PREP_MS - 3000.0):
                 return ret(10 + i)
         return ret(0)
 
     # ---------- Общие сейвы / лимиты / самохил (все роли) ----------
-    if u.hp < u.max_hp * 0.35:
+    if u.hp < u.max_hp * 0.50 and not any(sn in u.active_buffs for sn in SAVE_NAMES) and getattr(u, 'ud', 0) <= 0 and getattr(u, 'ue', 0) <= 0 and getattr(u, 'mirage', 0) <= 0:
         for i, s in enumerate(u.skills):
             if mask[10 + i] and str(s.get("name", "")) in SAVE_NAMES:
                 return ret(10 + i)
@@ -128,6 +130,10 @@ def choose_action(env, u, e):
                 return ret(10 + i)
     heal_thr = 0.70 if u.name in HEAL_CLASSES else (0.65 if u.name == "Phoenix Knight" else 0.45)
     if u.hp < u.max_hp * heal_thr:
+        if u.target != "SELF" and mask[TARGET_ACTION_OFFSET + 0]:
+            for i, s in enumerate(u.skills[:MAX_SK]):
+                if is_heal(s) and s.get("targetType") in ("ONE", "PARTY_MEMBER") and env._ready(u, i):
+                    return ret(TARGET_ACTION_OFFSET + 0)
         best_i, best_p = None, -1.0
         pref_i, pref_p = None, -1.0
         for i, s in enumerate(u.skills):
@@ -144,6 +150,8 @@ def choose_action(env, u, e):
         if best_i is not None:
             return ret(10 + best_i)
 
+    if u.target != "ENEMY" and mask[TARGET_ACTION_OFFSET + 2]:
+        return ret(TARGET_ACTION_OFFSET + 2)
     enemy_ctrl = any(getattr(e, k, 0) > 0 for k in ("stun", "sleep", "root", "silence", "fear", "anchor", "paralyze"))
 
     # ---------- HYBRID_ORC: Dominator / Doomcryer ----------
@@ -165,10 +173,15 @@ def choose_action(env, u, e):
             if u.root <= 0:
                 return ret(move_dir(dx / d, dy / d))
             return ret(0)
-        if not enemy_ctrl:
+        if u.name in SUMMON_CLASSES:
+            for _, i in _dmg_idxs(u, mask):
+                return ret(10 + i)
+        if not enemy_ctrl and u.name not in SUMMON_CLASSES:
             for i in _ctrl_idxs(u, mask):
                 return ret(10 + i)
         for _, i in _dmg_idxs(u, mask):
+            if u.skills[i].get("name") == "Mana Burn" and e.mp < 50:
+                continue
             return ret(10 + i)
         if mask[9]:
             return ret(9)

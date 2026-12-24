@@ -18856,13 +18856,13 @@
     "101": {
       "classId": 101,
       "name": "Wind Rider",
-      "archetype": "ARCHER_LIGHT",
+      "archetype": "DAGGER_LIGHT",
       "equipment": {
         "armor": "LIGHT",
-        "weapon": "Draconic Light + Draconic Bow [SA: Focus]",
-        "weaponKind": "BOW",
+        "weapon": "Draconic Light + Angel Slayer [SA: Focus]",
+        "weaponKind": "DAGGER",
         "shield": false,
-        "weaponPAtk": 581
+        "weaponPAtk": 246
       },
       "hpmp78": {
         "level": 78,
@@ -18877,11 +18877,11 @@
         "INT": 23,
         "WIT": 14,
         "MEN": 26,
-        "PATK": 1879.99,
+        "PATK": 920.92,
         "MATK": 670.59,
         "PDEF": 935.2,
         "MDEF": 1062.42,
-        "PATKSPD": 708.5,
+        "PATKSPD": 706.5,
         "MATKSPD": 379.62,
         "MOVESP": 158.0,
         "CRITRATE": 8.6,
@@ -19023,8 +19023,8 @@
           "category": "Blow",
           "back_only": false,
           "summon": null,
-          "cast_ms": 846.0127028934369,
-          "reuse_ms": 7050.105857445307
+          "cast_ms": 848.4076433121019,
+          "reuse_ms": 7070.063694267516
         },
         {
           "id": 358,
@@ -19060,8 +19060,8 @@
           "category": "Debuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 470.0070571630205,
-          "reuse_ms": 14100.211714890615
+          "cast_ms": 471.3375796178344,
+          "reuse_ms": 14140.127388535033
         },
         {
           "id": 334,
@@ -19125,8 +19125,8 @@
           "category": "SelfBuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 940.014114326041,
-          "reuse_ms": 56400.84685956246
+          "cast_ms": 942.6751592356688,
+          "reuse_ms": 56560.50955414013
         },
         {
           "id": 356,
@@ -19160,8 +19160,8 @@
           "category": "SelfBuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 940.014114326041,
-          "reuse_ms": 56400.84685956246
+          "cast_ms": 942.6751592356688,
+          "reuse_ms": 56560.50955414013
         },
         {
           "id": 446,
@@ -19189,8 +19189,8 @@
           "category": "SelfBuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 235.00352858151024,
-          "reuse_ms": 141002.11714890614
+          "cast_ms": 235.6687898089172,
+          "reuse_ms": 141401.27388535033
         },
         {
           "id": 263,
@@ -19218,8 +19218,8 @@
           "category": "Blow",
           "back_only": false,
           "summon": null,
-          "cast_ms": 507.60762173606213,
-          "reuse_ms": 5170.077628793226
+          "cast_ms": 509.04458598726114,
+          "reuse_ms": 5184.713375796178
         },
         {
           "id": 30,
@@ -19248,8 +19248,8 @@
           "category": "Blow",
           "back_only": true,
           "summon": null,
-          "cast_ms": 507.60762173606213,
-          "reuse_ms": 5170.077628793226
+          "cast_ms": 509.04458598726114,
+          "reuse_ms": 5184.713375796178
         },
         {
           "id": 321,
@@ -19282,8 +19282,8 @@
           "category": "Blow",
           "back_only": false,
           "summon": null,
-          "cast_ms": 507.60762173606213,
-          "reuse_ms": 42300.63514467185
+          "cast_ms": 509.04458598726114,
+          "reuse_ms": 42420.38216560509
         },
         {
           "id": 16,
@@ -19307,8 +19307,8 @@
           "category": "Blow",
           "back_only": false,
           "summon": null,
-          "cast_ms": 507.60762173606213,
-          "reuse_ms": 5170.077628793226
+          "cast_ms": 509.04458598726114,
+          "reuse_ms": 5184.713375796178
         },
         {
           "id": 101,
@@ -19339,8 +19339,8 @@
           "category": "PhysicalDamage",
           "back_only": false,
           "summon": null,
-          "cast_ms": 1410.0211714890615,
-          "reuse_ms": 4700.0705716302045
+          "cast_ms": 1414.0127388535032,
+          "reuse_ms": 4713.375796178344
         },
         {
           "id": 3,
@@ -19364,8 +19364,8 @@
           "category": "PhysicalDamage",
           "back_only": false,
           "summon": null,
-          "cast_ms": 507.60762173606213,
-          "reuse_ms": 6110.0917431192665
+          "cast_ms": 509.04458598726114,
+          "reuse_ms": 6127.388535031847
         },
         {
           "id": 102,
@@ -19470,8 +19470,8 @@
           "category": "Debuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 564.0084685956245,
-          "reuse_ms": 5640.084685956246
+          "cast_ms": 565.6050955414013,
+          "reuse_ms": 5656.050955414013
         },
         {
           "id": 61,
@@ -19537,8 +19537,8 @@
           "category": "Debuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 507.60762173606213,
-          "reuse_ms": 6110.0917431192665
+          "cast_ms": 509.04458598726114,
+          "reuse_ms": 6127.388535031847
         },
         {
           "id": 412,
@@ -19577,8 +19577,8 @@
           "category": "Debuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 940.014114326041,
-          "reuse_ms": 3760.056457304164
+          "cast_ms": 942.6751592356688,
+          "reuse_ms": 3770.7006369426754
         },
         {
           "id": 453,
@@ -19603,8 +19603,8 @@
           "category": "Debuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 1880.028228652082,
-          "reuse_ms": 2820.042342978123
+          "cast_ms": 1885.3503184713377,
+          "reuse_ms": 2828.0254777070063
         },
         {
           "id": 58,
@@ -19859,8 +19859,8 @@
           "category": "SelfBuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 1175.0176429075511,
-          "reuse_ms": 56400.84685956246
+          "cast_ms": 1178.343949044586,
+          "reuse_ms": 56560.50955414013
         },
         {
           "id": 123,
@@ -20006,8 +20006,8 @@
           "category": "SelfBuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 705.0105857445308,
-          "reuse_ms": 4700.0705716302045
+          "cast_ms": 707.0063694267516,
+          "reuse_ms": 4713.375796178344
         },
         {
           "id": 111,
@@ -20042,8 +20042,8 @@
           "category": "SelfBuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 470.0070571630205,
-          "reuse_ms": 846012.7028934369
+          "cast_ms": 471.3375796178344,
+          "reuse_ms": 848407.643312102
         },
         {
           "id": 410,
@@ -20075,8 +20075,8 @@
           "category": "SelfBuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 940.014114326041,
-          "reuse_ms": 141002.11714890614
+          "cast_ms": 942.6751592356688,
+          "reuse_ms": 141401.27388535033
         },
         {
           "id": 91,
@@ -20207,8 +20207,8 @@
           "category": "SelfBuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 705.0105857445308,
-          "reuse_ms": 4700.0705716302045
+          "cast_ms": 707.0063694267516,
+          "reuse_ms": 4713.375796178344
         }
       ]
     },
@@ -29391,13 +29391,13 @@
     "108": {
       "classId": 108,
       "name": "Ghost Hunter",
-      "archetype": "ARCHER_LIGHT",
+      "archetype": "DAGGER_LIGHT",
       "equipment": {
         "armor": "LIGHT",
-        "weapon": "Draconic Light + Draconic Bow [SA: Focus]",
-        "weaponKind": "BOW",
+        "weapon": "Draconic Light + Angel Slayer [SA: Focus]",
+        "weaponKind": "DAGGER",
         "shield": false,
-        "weaponPAtk": 581
+        "weaponPAtk": 246
       },
       "hpmp78": {
         "level": 78,
@@ -29412,11 +29412,11 @@
         "INT": 25,
         "WIT": 12,
         "MEN": 26,
-        "PATK": 1964.78,
+        "PATK": 957.16,
         "MATK": 711.85,
         "PDEF": 935.2,
         "MDEF": 1062.42,
-        "PATKSPD": 699.49,
+        "PATKSPD": 697.49,
         "MATKSPD": 366.3,
         "MOVESP": 155.0,
         "CRITRATE": 7.0,
@@ -29563,8 +29563,8 @@
           "category": "Blow",
           "back_only": false,
           "summon": null,
-          "cast_ms": 856.9100344536733,
-          "reuse_ms": 7140.916953780612
+          "cast_ms": 859.3671593857977,
+          "reuse_ms": 7161.392994881647
         },
         {
           "id": 358,
@@ -29600,8 +29600,8 @@
           "category": "Debuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 476.06113025204075,
-          "reuse_ms": 14281.833907561224
+          "cast_ms": 477.42619965877645,
+          "reuse_ms": 14322.785989763293
         },
         {
           "id": 334,
@@ -29665,8 +29665,8 @@
           "category": "SelfBuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 952.1222605040815,
-          "reuse_ms": 57127.335630244896
+          "cast_ms": 954.8523993175529,
+          "reuse_ms": 57291.14395905317
         },
         {
           "id": 357,
@@ -29700,8 +29700,8 @@
           "category": "SelfBuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 952.1222605040815,
-          "reuse_ms": 57127.335630244896
+          "cast_ms": 954.8523993175529,
+          "reuse_ms": 57291.14395905317
         },
         {
           "id": 447,
@@ -29729,8 +29729,8 @@
           "category": "SelfBuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 238.03056512602038,
-          "reuse_ms": 142818.33907561222
+          "cast_ms": 238.71309982938823,
+          "reuse_ms": 143227.85989763294
         },
         {
           "id": 263,
@@ -29758,8 +29758,8 @@
           "category": "Blow",
           "back_only": false,
           "summon": null,
-          "cast_ms": 514.146020672204,
-          "reuse_ms": 5236.672432772449
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
         },
         {
           "id": 30,
@@ -29788,8 +29788,8 @@
           "category": "Blow",
           "back_only": true,
           "summon": null,
-          "cast_ms": 514.146020672204,
-          "reuse_ms": 5236.672432772449
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
         },
         {
           "id": 70,
@@ -29893,8 +29893,8 @@
           "category": "PhysicalDamage",
           "back_only": false,
           "summon": null,
-          "cast_ms": 514.146020672204,
-          "reuse_ms": 5236.672432772449
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
         },
         {
           "id": 105,
@@ -29959,8 +29959,8 @@
           "category": "Blow",
           "back_only": false,
           "summon": null,
-          "cast_ms": 514.146020672204,
-          "reuse_ms": 42845.50172268367
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 42968.357969289886
         },
         {
           "id": 16,
@@ -29984,8 +29984,8 @@
           "category": "Blow",
           "back_only": false,
           "summon": null,
-          "cast_ms": 514.146020672204,
-          "reuse_ms": 5236.672432772449
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
         },
         {
           "id": 101,
@@ -30016,8 +30016,8 @@
           "category": "PhysicalDamage",
           "back_only": false,
           "summon": null,
-          "cast_ms": 1428.1833907561224,
-          "reuse_ms": 4760.611302520408
+          "cast_ms": 1432.2785989763295,
+          "reuse_ms": 4774.261996587765
         },
         {
           "id": 3,
@@ -30041,8 +30041,8 @@
           "category": "PhysicalDamage",
           "back_only": false,
           "summon": null,
-          "cast_ms": 514.146020672204,
-          "reuse_ms": 6188.79469327653
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 6206.5405955640945
         },
         {
           "id": 115,
@@ -30147,8 +30147,8 @@
           "category": "Debuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 571.273356302449,
-          "reuse_ms": 9521.222605040815
+          "cast_ms": 572.9114395905318,
+          "reuse_ms": 9548.52399317553
         },
         {
           "id": 96,
@@ -30184,8 +30184,8 @@
           "category": "Debuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 514.146020672204,
-          "reuse_ms": 6188.79469327653
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 6206.5405955640945
         },
         {
           "id": 129,
@@ -30256,8 +30256,8 @@
           "category": "Debuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 952.1222605040815,
-          "reuse_ms": 3808.489042016326
+          "cast_ms": 954.8523993175529,
+          "reuse_ms": 3819.4095972702116
         },
         {
           "id": 453,
@@ -30282,8 +30282,8 @@
           "category": "Debuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 1904.244521008163,
-          "reuse_ms": 2856.366781512245
+          "cast_ms": 1909.7047986351058,
+          "reuse_ms": 2864.557197952659
         },
         {
           "id": 312,
@@ -30377,8 +30377,8 @@
           "category": "SelfBuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 1190.152825630102,
-          "reuse_ms": 57127.335630244896
+          "cast_ms": 1193.5654991469412,
+          "reuse_ms": 57291.14395905317
         },
         {
           "id": 221,
@@ -30458,8 +30458,8 @@
           "category": "SelfBuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 571.273356302449,
-          "reuse_ms": 9521.222605040815
+          "cast_ms": 572.9114395905318,
+          "reuse_ms": 9548.52399317553
         },
         {
           "id": 111,
@@ -30494,8 +30494,8 @@
           "category": "SelfBuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 476.06113025204075,
-          "reuse_ms": 856910.0344536734
+          "cast_ms": 477.42619965877645,
+          "reuse_ms": 859367.1593857977
         },
         {
           "id": 410,
@@ -30527,8 +30527,8 @@
           "category": "SelfBuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 952.1222605040815,
-          "reuse_ms": 142818.33907561222
+          "cast_ms": 954.8523993175529,
+          "reuse_ms": 143227.85989763294
         },
         {
           "id": 91,
@@ -30659,8 +30659,8 @@
           "category": "SelfBuff",
           "back_only": false,
           "summon": null,
-          "cast_ms": 714.0916953780612,
-          "reuse_ms": 4760.611302520408
+          "cast_ms": 716.1392994881647,
+          "reuse_ms": 4774.261996587765
         }
       ]
     },
