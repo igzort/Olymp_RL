@@ -630,6 +630,10 @@ class OlympArenaEnv(gym.Env):
             tgt.cp -= cp_take
             dmg -= cp_take
         if dmg > 0:
+            if getattr(tgt, "sleep", 0) > 0:
+                tgt.sleep = 0.0
+                for _sn in ("Sleep", "Trance"):
+                    tgt.active_debuffs.pop(_sn, None)
             tgt.hp -= dmg
             hp_dmg = dmg
             if tgt.hp <= 0:
@@ -1132,7 +1136,7 @@ class OlympArenaEnv(gym.Env):
         # дебаффы: реальный шанс прохождения (calcEffectSuccess), не пробивают активный UD
         ud_blocked = tgt.ud > 0
         _db_abn = float(s.get("abnormalTime") or 0) * 1000.0
-        for eff, attr, def_dur in (("Stun", "stun", 9000.0), ("Root", "root", 15000.0), ("Silence", "silence", 15000.0),
+        for eff, attr, def_dur in (("Stun", "stun", 9000.0), ("Sleep", "sleep", 15000.0), ("Trance", "sleep", 15000.0), ("Root", "root", 15000.0), ("Silence", "silence", 15000.0),
                                ("Fear", "fear", 10000.0), ("Anchor", "anchor", 15000.0), ("Slow", "slow", 15000.0)):
             dur = _db_abn if _db_abn > 0 else def_dur
             if eff in fx_names and not ud_blocked:
@@ -1141,7 +1145,7 @@ class OlympArenaEnv(gym.Env):
                 eff_s["activateRate"] = eff_s.get("activateRate", 30)
                 if not self._calc_effect_success(u, tgt, eff_s):
                     continue  # дебафф resisted
-                if eff in ("Root", "Fear", "Silence"):
+                if eff in ("Root", "Fear", "Silence", "Sleep", "Trance"):
                     resist = max(0.0, 1.0 - tgt.mentalRes / 100.0)
                     if self.rng.random() < resist:
                         continue  # mentalRes блокирует

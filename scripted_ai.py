@@ -235,14 +235,23 @@ def choose_action(env, u, e):
                 return ret(move_dir(dx / d, dy / d))
             return ret(0)
         if d < 220:
+            if u.name in HEAL_CLASSES and not enemy_ctrl:
+                pref_ctrl = "Trance" if u.name in ("Cardinal", "Eva's Saint") else "Dryad Root"
+                for i in _ctrl_idxs(u, mask):
+                    if str(u.skills[i].get("name", "")) == pref_ctrl:
+                        return ret(10 + i)
+                for i in _ctrl_idxs(u, mask):
+                    return ret(10 + i)
             if u.root > 0:
                 return ret(0)
             return ret(move_dir(-dx / d, -dy / d))
-        if not enemy_ctrl:
-            for i in _ctrl_idxs(u, mask):
+        if u.name in SUMMON_CLASSES or u.name in HEAL_CLASSES:
+            for _, i in _dmg_idxs(u, mask):
+                if u.skills[i].get("name") == "Mana Burn" and e.mp < 50:
+                    continue
                 return ret(10 + i)
-        for _, i in _dmg_idxs(u, mask):
-            return ret(10 + i)
+        if getattr(e, "sleep", 0) > 0:
+            return ret(0)
         if mask[9]:
             return ret(9)
         return ret(0)
