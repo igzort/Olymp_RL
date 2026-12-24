@@ -31,7 +31,7 @@ EFFECTS = ("stun", "root", "silence", "ud", "gloom", "slow", "tp",
            "fear", "anchor", "dash", "ue", "zealot", "frenzy", "angelic", "mirage")
 
 POSITIVE = {"ud", "ue", "zealot", "frenzy", "dash", "mirage", "tp", "angelic"}
-NEGATIVE = {"stun", "root", "silence", "fear", "anchor", "gloom", "slow"}
+NEGATIVE = {"sleep", "root", "stun", "silence", "fear", "anchor", "paralyze", "mute", "confuse", "bleed", "poison"}
 EFF_SQ = 14
 EFF_PAD = 4
 EFF_COLS = 10
@@ -102,6 +102,30 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
         screen.blit(surf, (xc - surf.get_width() // 2, yy))
         return surf.get_height()
 
+    def eff_grid(yy, items, label=True):
+        """Сетка цветных квадратиков эффектов (и подпись 'Эффекты:')."""
+        mx, my = pygame.mouse.get_pos()
+        if items and label:
+            text("Эффекты:", yy, small, (200, 200, 100)); yy += 14
+        rows = (len(items) + EFF_COLS - 1) // EFF_COLS
+        for idx, (colr, nm, secs) in enumerate(items):
+            r = idx // EFF_COLS
+            c = idx % EFF_COLS
+            sx2 = x0 + EFF_PAD + c * EFF_CELL
+            sy2 = yy + r * EFF_CELL
+            rect = pygame.Rect(sx2, sy2, EFF_SQ, EFF_SQ)
+            hovered = rect.collidepoint(mx, my)
+            pygame.draw.rect(screen, colr, rect)
+            if hovered:
+                pygame.draw.rect(screen, (255, 255, 255), rect, 2)
+                if hover_sink is not None:
+                    hover_sink.append((sx2 + EFF_SQ // 2, sy2 + EFF_SQ // 2, nm, secs))
+        if items:
+            yy += rows * EFF_CELL + 6
+        else:
+            yy += 6
+        return yy
+
     # безопасное получение полей Unit через getattr
     name = getattr(u, "name", "?")
     archetype = getattr(u, "archetype", "")
@@ -144,21 +168,7 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
     screen.blit(_lbl, (xc - _lbl.get_width() // 2, yy + 2))
     yy += 24
 
-    # полоска саммона сразу под MP
-    pet_hp = getattr(u, "pet_hp", 0)
-    pet_max_hp = getattr(u, "pet_max_hp", 1.0)
-    if pet_hp > 0:
-        bar(xc, yy, pet_hp / max(pet_max_hp, 0.001), (180, 90, 240), w=240, h=18)
-        _lbl = small.render(f"Саммон: {int(pet_hp)}/{int(pet_max_hp)}", True, (255, 255, 255))
-        screen.blit(_lbl, (xc - _lbl.get_width() // 2, yy + 2))
-        yy += 24
-    yy += 6
-
-    text(f"Нанесено: {int(round(u.damage_dealt))}", yy, small, (120, 220, 120)); yy += 15
-    text(f"Получено: {int(round(other.damage_dealt))}", yy, small, (220, 120, 120)); yy += 22
-
-    # --- сетка эффектов (баффы зелёные, дебаффы красные) сразу под полосками ---
-    mx, my = pygame.mouse.get_pos()
+    # --- Эффекты персонажа сразу под MP ---
     eff_items = []  # (color, name, seconds|None)
     # 1) Обычные активные баффы — зелёные (без песен/танцев)
     for k in EFFECTS:
@@ -184,25 +194,44 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
     for nm in getattr(u, "active_toggles", set()):
         toggle_dur = 1200.0 if t_ms < 9000 else max(0.0, 1200.0 - t_ms / 1000.0)
         eff_items.append(((60, 140, 255), nm, toggle_dur))
-    if eff_items:
-        text("Эффекты:", yy, small, (200, 200, 100)); yy += 14
-    rows = (len(eff_items) + EFF_COLS - 1) // EFF_COLS
-    for idx, (colr, nm, secs) in enumerate(eff_items):
-        r = idx // EFF_COLS
-        c = idx % EFF_COLS
-        sx2 = x0 + EFF_PAD + c * EFF_CELL
-        sy2 = yy + r * EFF_CELL
-        rect = pygame.Rect(sx2, sy2, EFF_SQ, EFF_SQ)
-        hovered = rect.collidepoint(mx, my)
-        pygame.draw.rect(screen, colr, rect)
-        if hovered:
-            pygame.draw.rect(screen, (255, 255, 255), rect, 2)
-            if hover_sink is not None:
-                hover_sink.append((sx2 + EFF_SQ // 2, sy2 + EFF_SQ // 2, nm, secs))
-    if eff_items:
-        yy += rows * EFF_CELL + 6
-    else:
-        yy += 6
+    yy = eff_grid(yy, eff_items)
+
+    # Полоска HP саммона и его эффекты
+    pet_hp = getattr(u, "pet_hp", 0)
+    pet_max_hp = getattr(u, "pet_max_hp", 1.0)
+    if pet_hp > 0:
+        bar(xc, yy, pet_hp / max(pet_max_hp, 0.001), (180, 90, 240), w=240, h=18)
+        pet_name = getattr(u, "pet_name", None) or getattr(getattr(u, "pet", None), "name", "Саммон")
+        if isinstance(pet_name, str):
+            if pet_name.startswith("Summon "):
+                pet_name = pet_name[7:]
+            pet_name = pet_name[:16]
+        _lbl = small.render(f"{pet_name}: {int(pet_hp)}/{int(pet_max_hp)}", True, (255, 255, 255))
+        screen.blit(_lbl, (xc - _lbl.get_width() // 2, yy + 2))
+        yy += 24
+        # Эффекты саммона: баффы пета (или баффы хозяина, если продублированы) + дебаффы пета
+        pet = getattr(u, "pet", None)
+        pet_buffs = getattr(pet, "active_buffs", None) if pet is not None else None
+        if pet_buffs is None:
+            pet_buffs = getattr(u, "active_buffs", {})
+        pet_debuffs = getattr(pet, "active_debuffs", None) if pet is not None else None
+        if pet_debuffs is None:
+            pet_debuffs = getattr(u, "active_debuffs", {})
+        peff = []
+        for nm, rem_ms in pet_buffs.items():
+            if rem_ms <= 0:
+                continue
+            if "Song of " in nm or "Dance of " in nm:
+                peff.append((EFF_SONG_DANCE, nm, rem_ms / 1000.0))
+            else:
+                peff.append((EFF_GREEN, nm, rem_ms / 1000.0))
+        for nm, rem_ms in pet_debuffs.items():
+            if rem_ms > 0:
+                peff.append((EFF_RED, nm, rem_ms / 1000.0))
+        yy = eff_grid(yy, peff, label=False)
+
+    text(f"Нанесено: {int(round(u.damage_dealt))}", yy, small, (120, 220, 120)); yy += 15
+    text(f"Получено: {int(round(other.damage_dealt))}", yy, small, (220, 120, 120)); yy += 22
 
     text("---", yy, small, (120, 120, 120)); yy += 16
 
@@ -223,19 +252,6 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
         text("Каст: —", yy, small, (150, 150, 150)); yy += 18
     text("---", yy, small, (120, 120, 120)); yy += 16
 
-    # активные эффекты / дебаффы с секундами
-    active = [(k, getattr(u, k, 0)) for k in EFFECTS if getattr(u, k, 0) > 0]
-    if buffs:
-        active += [("BUFF", int(b)) for b in buffs]
-    if debuffs:
-        active += [("DEBUFF", int(b)) for b in debuffs]
-    if active:
-        eff_txt = " ".join(f"{k}:{v/1000.0:.1f}s" if v > 10 else f"{k}:{v}" for k, v in active[:8])
-        text("Эффекты: " + eff_txt, yy, small, (240, 160, 90)); yy += 15
-    else:
-        text("Эффектов нет", yy, small, (150, 150, 150)); yy += 15
-    yy += 8
-
     # кулдауны (до 3 строк)
     cd_list = []
     for idx, c in enumerate(cd):
@@ -247,25 +263,6 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
             text(f"  {nm}: {rem:.1f}s", yy, small, (220, 120, 220)); yy += 14
     else:
         text("Кулдаунов нет", yy, small, (150, 150, 150)); yy += 14
-
-    # автоатаки (последние 4) — динамический y после кулдаунов
-    attacks = getattr(u, "last_attacks", [])
-    text("Автоатаки (4):", yy, small, (180, 220, 180)); yy += 14
-    if attacks:
-        for atk in attacks[-4:]:
-            text(f"  {atk}", yy, small, (200, 200, 200)); yy += 14
-    else:
-        text("  —", yy, small, (150, 150, 150)); yy += 14
-
-    # хилы (последние 4) — динамический y после автоатак
-    heals = getattr(u, "last_heals", [])
-    text("Хилы (4):", yy, small, (120, 220, 120)); yy += 14
-    if heals:
-        for h in heals[-4:]:
-            text(f"  {h}", yy, small, (180, 240, 180)); yy += 14
-    else:
-        text("  —", yy, small, (150, 150, 150)); yy += 14
-    yy += 6
 
     # --- блок "Последние 10 скиллов" в нижней части панели ---
     skill_y = H - 185
@@ -299,15 +296,10 @@ def main():
         model = MaskablePPO.load(args.model)
         env.opp_model = model
         print(f"Модель {args.model} загружена.")
-        # Self-play: подгружаем веса модели в левого бойца (opposing fighter)
-        opp_path = os.path.join(tempfile.gettempdir(), "opp_weights.pt")
-        torch.save(model.policy.state_dict(), opp_path)
-        env.load_opp_weights(opp_path)
     except Exception as e:
         print(f"Не удалось загрузить {args.model} ({e}); использую случайные валидные действия.")
 
     obs, _ = env.reset()
-    env.use_self_play = True
     clock = pygame.time.Clock()
     hover_sink = []
     running = True
@@ -478,9 +470,6 @@ def main():
             RECENT_SKILLS.clear()
             PREV_STATE.clear()
             obs, _ = env.reset()
-            env.use_self_play = True
-            if opp_path is not None:
-                env.load_opp_weights(opp_path)
 
     pygame.quit()
 

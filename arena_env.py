@@ -99,8 +99,35 @@ class Unit:
         self.base_atk_spd = self.atk_spd
         self.base_m_atk_spd = self.m_atk_spd
         wk = cdata.get("equipment", {}).get("weaponKind", "")
-        self.auto_range = 400.0 if wk == "BOW" else 200.0
+        self.auto_range = 900.0 if wk == "BOW" else 200.0
         self.skills = [dict(s) for s in cdata["skills"]]   # своя копия (тайминги пересчитываются после драфта)
+        # --- оружейно-несовместимые скиллы у Unit (Олимп 1x1) ---
+        cls_name = self.name
+        bow_classes = ("Sagittarius", "Moonlight Sentinel", "Ghost Sentinel")
+        polearm_classes = ("Dreadnought", "Titan")
+        polearm_names = {"Whirlwind", "Wild Sweep", "Howl", "Thunder Storm", "Shock Stomp", "Earthquake", "Provoke"}
+
+        def _weapon_has_bow(s):
+            for field in ("using", "weapon"):
+                v = s.get(field)
+                if isinstance(v, str) and "BOW" in v.upper():
+                    return True
+            return False
+
+        _kept = []
+        for _s in self.skills:
+            _sname = str(_s.get("name", ""))
+            is_bow = (_sname == "Stunning Shot") or _weapon_has_bow(_s)
+            is_pole = _sname in polearm_names
+            if is_bow and cls_name not in bow_classes:
+                continue  # лучковые скиллы (Stunning Shot и с BOW в using/weapon) только у лучников
+            if is_pole and cls_name not in polearm_classes:
+                continue  # скиллы пики только у Dreadnought/Titan
+            _kept.append(_s)
+        self.skills = _kept
+        # классы с Trance не используют обычный Sleep
+        if any(str(sk.get("name")) == "Trance" for sk in self.skills):
+            self.skills = [sk for sk in self.skills if str(sk.get("name")) != "Sleep"]
         self.cd = [0.0] * len(self.skills)
         self.auto_cd = 0.0
         self.auto_attacking = False
@@ -223,7 +250,7 @@ class OlympArenaEnv(gym.Env):
 
     def load_opp_weights(self, path="opp_weights.pt"):
         if self.opp_model is None:
-            self.opp_model = MaskablePPO("MlpPolicy", self, device="cpu")
+            self.opp_model = MaskablePPO("MlpPolicy", self, policy_kwargs=dict(net_arch=[256, 256]), device="cpu")
         self.opp_model.policy.load_state_dict(
             torch.load(path, map_location="cpu", weights_only=True)
         )
@@ -237,6 +264,7 @@ class OlympArenaEnv(gym.Env):
         # фиксированный спавн по краям круглой арены (дистанция 1000)
         self.agent = Unit(ac, SPAWN_POS_AGENT[0], SPAWN_POS_AGENT[1])   # (+500, 0)
         self.enemy = Unit(ec, SPAWN_POS_ENEMY[0], SPAWN_POS_ENEMY[1])   # (-500, 0)
+        self.agent._prep_used = set(); self.enemy._prep_used = set()
         self.use_self_play = False
         self.t = 0
         self._next_draft_tick = 0      # следующий тик, когда разрешён выбор баффа в драфте
@@ -299,6 +327,13 @@ class OlympArenaEnv(gym.Env):
                 is_self_buff = target in ("SELF", "PARTY") and not is_damage_cat and not is_ctrl and not is_debuff
                 is_item_skill = "Item Skill" in name
                 is_song_dance = "Song of " in name or "Dance of " in name
+                # --- общие 1x1 запреты (актуальны и в подготовке, и в бою) ---
+                if name in ("Sacrifice", "Relax", "Balance Life", "Recharge"):
+                    m[idx] = False
+                    continue
+                if name == "Polearm Accuracy" and u.name != "Dreadnought":
+                    m[idx] = False
+                    continue
                 # toggl на КД — недоступен (включая TOGGLE_NAMES, например Transfer Pain)
                 if (is_toggle or name in TOGGLE_NAMES) and u.toggle_cd.get(name, 0.0) > 0.0:
                     m[idx] = False
@@ -317,6 +352,17 @@ class OlympArenaEnv(gym.Env):
                     allowed = False
                 # Body To Mind: запрет при MP > 30% или HP < 40%
                 if name == "Body To Mind" and (u.mp / max(u.max_mp, 1.0) > 0.30 or u.hp / max(u.max_hp, 1.0) < 0.40):
+                    allowed = False
+                if name in ("Bandage", "Cure Bleeding", "Remove Bleed") and getattr(u, "bleed", 0) <= 0:
+                    allowed = False
+                if name in ("Cure Poison", "Antidote", "Poison Recovery") and getattr(u, "poison", 0) <= 0:
+                    allowed = False
+                if name == "Purify" and getattr(u, "bleed", 0) <= 0 and getattr(u, "poison", 0) <= 0 and getattr(u, "anchor", 0) <= 0 and getattr(u, "paralyze", 0) <= 0:
+                    allowed = False
+                if (cat in ("SelfBuff", "Buff") or "Song of " in name or "Dance of " in name or "Cubic" in name) and (name in u.active_buffs or name in u.active_cubics):
+                    allowed = False
+                # запрет повторного использования любого скилла/баффа/песни/танца/тоггла/кубика в подготовке
+                if i in getattr(u, "_prep_used", set()) or name in u.active_toggles or name in u.active_buffs or name in u.active_cubics:
                     allowed = False
                 m[idx] = bool(allowed)
             # m[8]: ждать можно только когда все доступные скиллы подготовки прожены
@@ -347,6 +393,16 @@ class OlympArenaEnv(gym.Env):
                 # Body To Mind: запрет при MP > 30% или HP < 40%
                 if name == "Body To Mind" and (u.mp / max(u.max_mp, 1.0) > 0.30 or u.hp / max(u.max_hp, 1.0) < 0.40):
                     allowed = False
+                if name in ("Bandage", "Cure Bleeding", "Remove Bleed") and getattr(u, "bleed", 0) <= 0:
+                    allowed = False
+                if name in ("Sacrifice", "Relax"): allowed = False
+                if name == "Polearm Accuracy" and u.name != "Dreadnought": allowed = False
+                if name in ("Cure Poison", "Antidote", "Poison Recovery") and getattr(u, "poison", 0) <= 0:
+                    allowed = False
+                if name == "Purify" and getattr(u, "bleed", 0) <= 0 and getattr(u, "poison", 0) <= 0 and getattr(u, "anchor", 0) <= 0 and getattr(u, "paralyze", 0) <= 0:
+                    allowed = False
+                if (cat in ("SelfBuff", "Buff") or "Song of " in name or "Dance of " in name or "Cubic" in name) and (name in u.active_buffs or name in u.active_cubics):
+                    allowed = False
                 m[idx] = bool(allowed)
             return m
         m[0] = True
@@ -360,7 +416,15 @@ class OlympArenaEnv(gym.Env):
         for i, s in enumerate(u.skills[:MAX_SK]):
             if self._ready(u, i):
                 name = s.get("name", "")
+                cat = s.get("category", "")
                 is_toggle = (s.get("operateType") == "T" or s.get("category") == "Toggle")
+                # --- общие 1x1 запреты (актуальны и в подготовке, и в бою) ---
+                if name in ("Sacrifice", "Relax", "Balance Life", "Recharge"):
+                    m[10 + i] = False
+                    continue
+                if name == "Polearm Accuracy" and u.name != "Dreadnought":
+                    m[10 + i] = False
+                    continue
                 if (is_toggle or name in TOGGLE_NAMES) and u.toggle_cd.get(name, 0.0) > 0.0:
                     m[10 + i] = False
                     continue
@@ -401,9 +465,9 @@ class OlympArenaEnv(gym.Env):
                     m[10 + i] = False
                     continue
 
-                # 3) хил при HP > 95% — запрет (кроме Balance Life)
-                is_heal = s.get("category") in ("Heal", "HealPercent", "RestoreHp") or "Heal" in name
-                if is_heal and name != "Balance Life" and u.hp > u.max_hp * 0.95:
+                # 3) хил при HP >= 92% — запрет (кроме Balance Life)
+                is_heal = (cat == "Heal") or ("Heal" in fxn) or ("RestoreHp" in fxn)
+                if is_heal and name != "Balance Life" and u.hp >= u.max_hp * 0.92:
                     m[10 + i] = False
                     continue
 
@@ -419,7 +483,8 @@ class OlympArenaEnv(gym.Env):
                 # --- общая проверка баффа: заблокировать перекаст, если бафф висит > 10 сек ---
                 is_damage_cat = s.get("category") in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain")
                 is_ctrl = bool(fxn & {"Stun","Sleep","Root","Fear","Paralyze","Confuse","Mute","PhysicalMute","Anchor","Silence","Slow","Gloom","Cancel","Dispel","Unsummon","Debuff"})
-                is_heal = bool(fxn & {"Heal","HealPercent","RestoreHp"}) or "Heal" in name
+                is_debuff = s.get("category") == "Debuff" or "Debuff" in fxn
+                is_heal = (cat == "Heal") or ("Heal" in fxn) or ("RestoreHp" in fxn)
                 is_song_dance = s.get("targetType") == "PARTY" or "Song of " in name or "Dance of " in name
                 is_skill_buff = (
                     s.get("category") == "Buff"
@@ -433,11 +498,20 @@ class OlympArenaEnv(gym.Env):
                 if name in ("Sleep", "Trance", "Dryad Root", "Anchor", "Silence") and name in e.active_debuffs and e.active_debuffs[name] > 1500.0:
                     debuff_blocked = True
 
-                if s["targetType"] == "SELF":
+                is_dmg = s.get("category") in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain") or bool(fxn & {"PhysicalDamage", "MagicalDamage", "HpDrain", "FatalBlow"})
+                is_pet_skill = (s.get("targetType") == "PET")
+                is_friendly_self = (not is_pet_skill) and (not is_dmg) and (not is_ctrl) and (not is_debuff) and (s.get("targetType") in ("SELF", "PARTY", "ONE", "CLAN", "ALLY"))
+
+                if is_pet_skill:
+                    # PET-скилл: только если питомец жив, дистанция/ЛОС до врага не проверяются, никогда не кастуется на себя
+                    allowed = u.pet_hp > 0
+                    if buff_blocked:
+                        allowed = False
+                elif is_friendly_self:
+                    # СеLF-таргетинг (хилы, клинсы, баффы, песни, танцы): на себя, без dist/los до врага
                     allowed = True
                     if s.get("name") in LIMIT_NAMES:
                         allowed = u.hp <= u.max_hp * 0.30
-                    # 2) если селф-бафф/лимит уже активен (> 100 тиков) — запретить повторное нажатие
                     if allowed:
                         flag_attr = None
                         for key, attr in BUFF_FLAG_MAP.items():
@@ -453,7 +527,7 @@ class OlympArenaEnv(gym.Env):
                             allowed = False
                     if buff_blocked:
                         allowed = False
-                    # abnormalType: запрет перебаффа селф-баффа, если тот же abnormalType (или имя) висит > 15000 мс
+                    # abnormalType: запрет перебаффа, если тот же abnormalType (или имя) висит > 15000 мс
                     ab_type = s.get("abnormalType", "")
                     if allowed and ab_type:
                         for old_name, old_rem in u.active_buffs.items():
@@ -471,13 +545,16 @@ class OlympArenaEnv(gym.Env):
                             if old_s is not None or old_name == name:
                                 allowed = False
                                 break
-                    m[10 + i] = allowed
+                    # хил при HP >= 92% — запрет (кроме Balance Life)
+                    if is_heal and name != "Balance Life" and u.hp >= u.max_hp * 0.92:
+                        allowed = False
                 else:
+                    # Вражеские удары, дебаффы, контроль: дистанция и видимость до врага
                     rng = s.get("range")
                     allowed = (rng is not None and u.dist(e) <= rng and u.los(e))
                     if buff_blocked or debuff_blocked:
                         allowed = False
-                    m[10 + i] = allowed
+                m[10 + i] = allowed
         return m
 
     def _hit(self, u, tgt, dmg):
@@ -819,6 +896,23 @@ class OlympArenaEnv(gym.Env):
         fx_names |= {str(fx) for fx in fxs if not isinstance(fx, dict)}
         hp_dmg = 0.0
         name = s.get("name") or ""
+        # ретарт целевых баффов/песен/танцев/чантов/хилов на самого кастера
+        # (на Олимпиаде 1x1 PARTY/SELF и соседние целевые типы действуют на кастера, а не на врага)
+        _tt = s.get("targetType")
+        if _tt == "PET":
+            # PET-скилл никогда не подменяется на кастера; если питомца нет — скилл бесполезен
+            if u.pet_hp <= 0:
+                return 0.0
+        elif _tt in ("SELF", "PARTY", "ONE", "CLAN", "ALLY"):
+            _is_ctrl = bool(fx_names & {
+                "Stun", "Sleep", "Root", "Fear", "Paralyze", "Confuse", "Mute",
+                "PhysicalMute", "Anchor", "Silence", "Slow", "Gloom", "Cancel",
+                "Dispel", "Unsummon", "Debuff",
+            })
+            _is_dmg = s.get("category") in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain") or bool(
+                fx_names & {"PhysicalDamage", "MagicalDamage", "HpDrain", "FatalBlow"})
+            if not (_is_ctrl or _is_dmg):
+                tgt = u  # dst -> caster, бафф/хил пойдёт в caster.active_buffs
         if name == "Power Shot" and u.cid not in (92, 102, 109):
             return 0.0
         if "Cubic" in name:
@@ -883,6 +977,7 @@ class OlympArenaEnv(gym.Env):
             u.pet_max_hp = float(sm.get("hp", 3500))
             u.pet_hp = u.pet_max_hp
             u.pet_corpse = False
+            u.pet_name = str(s.get("name", "Саммон")).replace("Summon ", "")[:16]
             u.pet_patk = float(sm.get("pAtk", 600))
             u.pet_spd = float(sm.get("runSpd", 150))
             u.pet_atk_cd = 300000.0 / max(float(sm.get("atkSpd", 400)), 100.0)
@@ -891,6 +986,9 @@ class OlympArenaEnv(gym.Env):
                 u.step_bonus += 0.12
             else:
                 u.step_bonus += 0.4
+            # скопировать текущие бафф-модификаторы хозяина на только что призываемого саммона
+            if getattr(u, "pet", None) is not None:
+                u.pet.active_buff_mods = dict(getattr(u, "active_buff_mods", {}))
         if "TransferPain" in fx_names or name == "Transfer Pain":
             u.tp = 15000.0
         if "UD" in fx_names: u.ud = 12000.0
@@ -1054,16 +1152,29 @@ class OlympArenaEnv(gym.Env):
                                 cur = getattr(buff_owner, stat, 1.0)
                                 setattr(buff_owner, stat, cur / val if val != 0 else cur)
             if bname and bname not in buff_owner.active_buffs:
-                abn = float(s.get("abnormalTime") or 0) * 1000.0
-                short_limits = {"Dash","Ultimate Evasion","Zealot","Frenzy","Angelic Icon","Mirage","Ultimate Defense"}
-                floor = 30000.0 if bname in short_limits else 1200000.0
-                buff_owner.active_buffs[bname] = max(abn, floor)
+                abn_val = s.get("abnormalTime")
+                if abn_val is not None and float(abn_val) > 0:
+                    dur_ms = float(abn_val) * 1000.0
+                else:
+                    dur_ms = 30000.0 if bname in {"Dash","Ultimate Evasion","Zealot","Frenzy","Angelic Icon","Mirage","Ultimate Defense"} else 0.0
+                buff_owner.active_buffs[bname] = dur_ms
                 # применить стат-модификаторы из эффектов (если ещё не висел)
                 mods = []
                 for fx in (s.get("effects") or []):
                     if not isinstance(fx, dict):
                         continue
                     stat = fx.get("stat"); op = fx.get("op"); val = float(fx.get("value", 0.0) or 0.0)
+                    if not stat:
+                        # вложенные форматы: {"add": {"stat": ..., "value": ...}} / {"mul": {"stat": ..., "value": ...}}
+                        for _nested_op, _nested_key in (("add", "add"), ("mul", "mul")):
+                            _nested = fx.get(_nested_key)
+                            if isinstance(_nested, dict):
+                                stat = _nested.get("stat")
+                                _v = _nested.get("value", 0.0)
+                                if not isinstance(_v, (int, float, str)): continue
+                                val = float(_v or 0.0)
+                                op = _nested_op
+                                break
                     if not stat or not op or val == 0:
                         continue
                     if op == "add":
@@ -1074,6 +1185,22 @@ class OlympArenaEnv(gym.Env):
                         setattr(buff_owner, stat, cur * val)
                     mods.append((stat, op, val))
                 buff_owner.active_buff_mods[bname] = mods
+                # дублировать все стат-модификаторы баффа на живого саммона хозяина (песни, танцы, АОЕ-баффы, независимо от колонн)
+                if buff_owner is u and getattr(u, "pet_hp", 0) > 0 and getattr(u, "pet", None) is not None:
+                    pet_mods = []
+                    for stat, op, val in mods:
+                        if op == "add":
+                            cur = getattr(u.pet, stat, 0.0)
+                            setattr(u.pet, stat, cur + val)
+                        elif op == "mul":
+                            cur = getattr(u.pet, stat, 1.0)
+                            setattr(u.pet, stat, cur * val)
+                        pet_mods.append((stat, op, val))
+                    pet_abm = getattr(u.pet, "active_buff_mods", None)
+                    if pet_abm is None:
+                        pet_abm = {}
+                        u.pet.active_buff_mods = pet_abm
+                    pet_abm[bname] = pet_mods
                 if s.get("operateType") == "T" or bname in TOGGLE_NAMES:
                     buff_owner.toggle_cd[bname] = 180000.0
         # бонус за баффы в фазе подготовки (тогглы и саммоны уже начислены выше)
@@ -1103,11 +1230,11 @@ class OlympArenaEnv(gym.Env):
         if u.cast:
             i, end = u.cast
             s = u.skills[i]
-            if s["targetType"] != "SELF" and not u.los(e):
+            if s["targetType"] not in ("SELF", "PARTY") and not u.los(e):
                 u.cast = None  # срыв каста за колонной, MP не возвращается
             elif self.t * DT >= end:
-                tgt = u if s["targetType"] == "SELF" else e
-                if s["targetType"] == "SELF" or (u.dist(tgt) <= (s.get("range") or float("inf")) and u.los(tgt)):
+                tgt = u if s["targetType"] in ("SELF", "PARTY") else e
+                if s["targetType"] in ("SELF", "PARTY") or (u.dist(tgt) <= (s.get("range") or float("inf")) and u.los(tgt)):
                     if tgt.mirage > 0 and self.rng.random() < 0.40:
                         pass  # Mirage: шанс сбить каст атакующего
                     else:
@@ -1167,6 +1294,8 @@ class OlympArenaEnv(gym.Env):
                 else:
                     ticks = max(1, round(s["cast_ms"] / 100.0))
                 u.cast = (act - 10, self.t * DT + ticks * 100.0)
+                if self.t * DT < PREP_MS:
+                    u._prep_used.add(act - 10)
         if u.pet_hp > 0 and u.alive and u.pet_patk > 0 and self.t * DT >= PREP_MS:
             pd = math.hypot(e.x - u.pet_x, e.y - u.pet_y) or 1.0
             if pd > 45.0:
@@ -1402,6 +1531,24 @@ class OlympArenaEnv(gym.Env):
             # среда ещё не сброшена — вернуть нулевой вектор правильной длины
             return np.zeros(self.observation_space.shape[0], dtype=np.float32)
         t_ms = self.t * DT
+        # признаки саммона (пета) наблюдаемого бойца u
+        _pet = getattr(u, "pet", None)
+        if _pet is not None:
+            _pet_alive = float(getattr(_pet, "hp", 0.0) > 0)
+            _pet_hp_ratio = getattr(_pet, "hp", 0.0) / max(getattr(_pet, "max_hp", 1.0), 1.0)
+            _pet_mp_ratio = getattr(_pet, "mp", 0.0) / max(getattr(_pet, "max_mp", 1.0), 1.0)
+            _pet_buffs_ratio = min(1.0, len(getattr(_pet, "active_buffs", {})) / 8.0)
+            _pet_debuffs_ratio = min(1.0, len(getattr(_pet, "active_debuffs", {})) / 8.0)
+            _pet_dist_ratio = (u.dist(_pet) / R_A) if hasattr(_pet, "x") else 0.0
+        else:
+            _pet_alive = float(getattr(u, "pet_hp", 0.0) > 0)
+            _pet_hp_ratio = getattr(u, "pet_hp", 0.0) / max(getattr(u, "pet_max_hp", 1.0), 1.0)
+            _pet_mp_ratio = 0.0
+            _pet_buffs_ratio = 0.0
+            _pet_debuffs_ratio = 0.0
+            _pet_x = getattr(u, "pet_x", 0.0)
+            _pet_y = getattr(u, "pet_y", 0.0)
+            _pet_dist_ratio = math.hypot(u.x - _pet_x, u.y - _pet_y) / R_A if _pet_alive else 0.0
         base = [
             u.hp / u.max_hp, u.mp / u.max_mp, u.cp / max(u.max_cp, 1.0),
             e.hp / e.max_hp, e.mp / e.max_mp, e.cp / max(e.max_cp, 1.0),
@@ -1414,8 +1561,7 @@ class OlympArenaEnv(gym.Env):
             len(u.drafted_buffs) / NPC_BUFF_MAX,                              # доля НПЦ-баффов [0..1]
             max(0.0, ROUND_MS - t_ms) / ROUND_MS,                              # остаток времени раунда
             u.charges / 7.0, e.charges / 7.0,                                  # заряды Тира/Глада
-            float(u.pet_hp > 0), u.pet_hp / max(u.pet_max_hp, 1.0), float(u.pet_corpse),  # пета u
-            float(e.pet_hp > 0), e.pet_hp / max(e.pet_max_hp, 1.0), float(e.pet_corpse),  # пета e
+            _pet_alive, _pet_hp_ratio, _pet_mp_ratio, _pet_buffs_ratio, _pet_debuffs_ratio, _pet_dist_ratio,
             len(u.active_cubics) / 5.0, len(e.active_cubics) / 5.0,           # активные кубики
             # флаги эффектов / контроля / стоек (u)
             float(u.stun > 0), float(u.root > 0), float(u.silence > 0), float(u.fear > 0),
@@ -1502,7 +1648,7 @@ class OlympArenaEnv(gym.Env):
             # оба бойца полноценно шагают (_step_unit) с 0-й секунды: движение, скиллы, реген
             if a.alive:
                 self._step_unit(a, act, e)
-            e_act = 0
+            e_act = self._script_ai(e, a) if not self.use_self_play else 0
             if e.alive:
                 self._step_unit(e, e_act, a)
             if t_ms < 10000.0 and self.t >= self._next_draft_tick:

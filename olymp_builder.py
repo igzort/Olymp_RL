@@ -35,13 +35,13 @@ WEAPON_KIND_CLASS_IDS = {
 
 # тату +4 основной стат / -4 дамп-стат
 TATTOO = {
-    'MAGE_ROBE': [('add', 'INT', 4), ('add', 'STR', -4)],
-    'HEALER_ROBE': [('add', 'MEN', 4), ('add', 'STR', -4)],
+    'MAGE_ROBE': [('add', 'WIT', 4), ('add', 'MEN', -4), ('add', 'INT', 4), ('add', 'MEN', -4)],
+    'HEALER_ROBE': [('add', 'WIT', 4), ('add', 'INT', -4), ('add', 'MEN', 4), ('add', 'INT', -4)],
     'ARCHER_LIGHT': [('add', 'DEX', 4), ('add', 'STR', -4)],
     'DAGGER_LIGHT': [('add', 'DEX', 4), ('add', 'STR', -4)],
-    'WARRIOR_HEAVY': [('add', 'STR', 4), ('add', 'INT', -4)],
-    'TANK_HEAVY': [('add', 'CON', 4), ('add', 'INT', -4)],
-    'SUMMONER_ROBE': [('add', 'MEN', 4), ('add', 'STR', -4)],
+    'WARRIOR_HEAVY': [('add', 'STR', 4), ('add', 'CON', -4)],
+    'TANK_HEAVY': [('add', 'CON', 4), ('add', 'STR', -4)],
+    'SUMMONER_ROBE': [('add', 'WIT', 4), ('add', 'INT', -4), ('add', 'MEN', 4), ('add', 'INT', -4)],
 }
 
 # базовый weapon_atk_spd Interlude по профильному оружию класса (classId 88..118)

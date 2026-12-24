@@ -83,8 +83,8 @@ if __name__ == "__main__":
     model_path = "olymp_bot.zip"
     model_kwargs = dict(
         policy="MlpPolicy", env=vec, device="cpu", verbose=1, seed=7,
-        learning_rate=3e-4, n_steps=512, batch_size=512, n_epochs=4,
-        gamma=0.99, gae_lambda=0.95, clip_range=0.2, ent_coef=0.03,
+        learning_rate=3e-4, n_steps=2048, batch_size=512, n_epochs=4,
+        gamma=0.99, gae_lambda=0.95, clip_range=0.2, ent_coef=0.03, policy_kwargs=dict(net_arch=[256, 256]),
     )
     if os.path.exists(model_path):
         try:

@@ -1,19 +1,32 @@
 import math
-from arena_env import (
-    DIRS, R_A, DT, DRAFT_MS, PREP_MS, BUFF_IDS,
-    DRAFT_ACTION_OFFSET, DRAFT_TICK_INTERVAL, MAX_SK,
-)
+from arena_env import DIRS, R_A, DT, PREP_MS, MAX_SK, COLS
 
 HEAL_CLASSES = ("Cardinal", "Eva's Saint", "Shillien Saint", "Hierophant")
+SUMMON_CLASSES = ("Arcana Lord", "Elemental Master", "Spectral Master")
+MAGE_CLASSES = ("Archmage", "Soultaker", "Mystic Muse", "Storm Screamer")
+ARCHER_CLASSES = ("Sagittarius", "Moonlight Sentinel", "Ghost Sentinel")
+HYBRID_ORC_CLASSES = ("Dominator", "Doomcryer")
+
 SAVE_NAMES = ("UD", "Ultimate Defense", "Vengeance", "Mirage", "Ultimate Evasion", "Arcane Shield", "Celestial Shield")
 LIMIT_NAMES = ("Frenzy", "Zealot", "Guts", "Angelic Icon")
 CTRL_FX = ("Stun", "Sleep", "Root", "Silence", "Mute", "Fear", "Anchor", "Bluff", "Paralyze", "TargetCancel")
 DAMAGE_CATS = ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain")
+HEAL_SKIP_NAMES = ("Self Heal", "Group Heal")
 
 
 def fx_names(s):
     fxs = s.get("effects") or []
     return {fx.get("name") for fx in fxs if isinstance(fx, dict)} | {str(fx) for fx in fxs if not isinstance(fx, dict)}
+
+
+def is_heal(s):
+    return s.get("category") == "Heal" or "Heal" in (fx_names(s) | {str(s.get("name", ""))}) or "RestoreHp" in fx_names(s)
+
+
+def can_toggle(s, u):
+    if s.get("operateType") == "T":
+        return s.get("name") not in u.active_toggles and len(u.active_toggles) < 2
+    return True
 
 
 def best_dir(tx, ty):
@@ -25,8 +38,33 @@ def _summons(u, mask):
     for i, s in enumerate(u.skills[:MAX_SK]):
         if mask[10 + i] and (s.get("category") == "Summon" or "Summon" in fx_names(s) or s.get("summon")):
             res.append((i, s))
-    res.sort(key=lambda t: (-(t[1].get("level") or 0), -(t[1].get("mp") or 0)))
+    res.sort(key=lambda t: ("Cubic" in str(t[1].get("name", "")), -(t[1].get("level") or 0), -(t[1].get("mp") or 0)))
     return res
+
+
+def _ctrl_idxs(u, mask):
+    out = []
+    for i, s in enumerate(u.skills):
+        if mask[10 + i] and any(c in fx_names(s) for c in CTRL_FX):
+            out.append(i)
+    return out
+
+
+def _debuff_idxs(u, mask):
+    out = []
+    for i, s in enumerate(u.skills):
+        if mask[10 + i] and (s.get("category") == "Debuff" or "Debuff" in fx_names(s)):
+            out.append(i)
+    return out
+
+
+def _dmg_idxs(u, mask):
+    out = []
+    for i, s in enumerate(u.skills):
+        if mask[10 + i] and s.get("category") in DAMAGE_CATS:
+            out.append((float(s.get("power") or 0), i))
+    out.sort(key=lambda t: -t[0])
+    return out
 
 
 def choose_action(env, u, e):
@@ -35,79 +73,189 @@ def choose_action(env, u, e):
     d = math.hypot(dx, dy) or 1.0
     now = env.t * DT
 
+    def move_dir(tx, ty):
+        if u.root > 0: return 0
+        # граница круглой арены — смещаем вектор к центру, чтобы не буксовать у стенки
+        if math.hypot(u.x + tx * 25, u.y + ty * 25) >= R_A - 15:
+            cx_dir = -u.x / (math.hypot(u.x, u.y) or 1.0)
+            cy_dir = -u.y / (math.hypot(u.x, u.y) or 1.0)
+            return best_dir(cx_dir, cy_dir)
+        ev = getattr(u, '_evade_t', 0)
+        if ev > 0:
+            u._evade_t = ev - 1
+            return getattr(u, '_evade_dir', best_dir(tx, ty))
+        if not u.los(e) and d > 80:
+            sd = -getattr(u, '_evade_sd', -1)
+            u._evade_sd = sd
+            u._evade_dir = best_dir(-sd * dy / d, sd * dx / d)
+            u._evade_t = 8
+            return u._evade_dir
+        return best_dir(tx, ty)
+
+    def ret(val):
+        u._last_d = d
+        return val
+
+    # Не сбиваем свой текущий каст движением или другими действиями
+    if getattr(u, "cast", None) is not None:
+        return ret(0)
+
+    # ---------- Фаза подготовки: с 0-й секунды ----------
     if now < PREP_MS:
-        if now < DRAFT_MS:
-            if env.t >= getattr(env, "_next_draft_tick", 0):
-                for b_idx in range(len(BUFF_IDS)):
-                    if mask[DRAFT_ACTION_OFFSET + b_idx]:
-                        return DRAFT_ACTION_OFFSET + b_idx
-            return 0
         for i, _ in _summons(u, mask):
-            return 10 + i
-        for i, s in enumerate(u.skills[:MAX_SK]):
-            if mask[10 + i] and s.get("targetType") == "SELF":
-                return 10 + i
-        return 0
-
-    if u.pet_hp <= 0.0:
-        for i, _ in _summons(u, mask):
-            return 10 + i
-
-    heal_thr = 0.70 if u.name in HEAL_CLASSES else 0.50
-    if u.hp < u.max_hp * heal_thr:
-        best_i, best_p = None, -1.0
+            return ret(10 + i)
         for i, s in enumerate(u.skills):
-            if not mask[10 + i]:
-                continue
-            names = fx_names(s) | {str(s.get("name", ""))}
-            if s.get("category") == "Heal" or "Heal" in names or "RestoreHp" in names:
-                p = float(s.get("power") or 0)
-                if p > best_p:
-                    best_p, best_i = p, i
-        if best_i is not None:
-            return 10 + best_i
+            if 10 + i >= len(mask):
+                break
+            name = str(s.get("name", ""))
+            if mask[10 + i] and not is_heal(s) and can_toggle(s, u) and ("Song of " in name or "Dance of " in name):
+                return ret(10 + i)
+        for i, s in enumerate(u.skills):
+            if 10 + i >= len(mask):
+                break
+            if mask[10 + i] and not is_heal(s) and can_toggle(s, u):
+                return ret(10 + i)
+        return ret(0)
+
+    # ---------- Общие сейвы / лимиты / самохил (все роли) ----------
     if u.hp < u.max_hp * 0.35:
         for i, s in enumerate(u.skills):
             if mask[10 + i] and str(s.get("name", "")) in SAVE_NAMES:
-                return 10 + i
+                return ret(10 + i)
     if u.hp <= u.max_hp * 0.30:
         for i, s in enumerate(u.skills):
             if mask[10 + i] and str(s.get("name", "")) in LIMIT_NAMES:
-                return 10 + i
+                return ret(10 + i)
+    heal_thr = 0.70 if u.name in HEAL_CLASSES else (0.65 if u.name == "Phoenix Knight" else 0.45)
+    if u.hp < u.max_hp * heal_thr:
+        best_i, best_p = None, -1.0
+        pref_i, pref_p = None, -1.0
+        for i, s in enumerate(u.skills):
+            if not mask[10 + i] or not is_heal(s):
+                continue
+            p = float(s.get("power") or 0)
+            if str(s.get("name", "")) in HEAL_SKIP_NAMES:
+                if p > best_p:
+                    best_p, best_i = p, i
+            elif p > pref_p:
+                pref_p, pref_i = p, i
+        if pref_i is not None:
+            return ret(10 + pref_i)
+        if best_i is not None:
+            return ret(10 + best_i)
 
     enemy_ctrl = any(getattr(e, k, 0) > 0 for k in ("stun", "sleep", "root", "silence", "fear", "anchor", "paralyze"))
-    if not enemy_ctrl and env.rng.random() < 0.75:
-        for i, s in enumerate(u.skills):
-            if mask[10 + i] and any(c in fx_names(s) for c in CTRL_FX):
-                return 10 + i
 
-    dmg = []
-    for i, s in enumerate(u.skills):
-        if not mask[10 + i]:
-            continue
-        names = fx_names(s)
-        if s.get("category") in DAMAGE_CATS or any("Damage" in str(fx) for fx in names):
-            dmg.append((float(s.get("power") or 0), i))
-    if dmg:
-        dmg.sort(key=lambda t: -t[0])
-        return 10 + dmg[0][1]
-    for i, s in enumerate(u.skills):
-        if mask[10 + i] and (s.get("category") == "Debuff" or "Debuff" in fx_names(s)):
-            return 10 + i
-
-    max_rng = max([u.auto_range] + [float(s.get("range") or 0) for s in u.skills])
-    if max_rng > 300:
-        if (not u.los(e)) or d > max(350.0, max_rng * 0.85):
-            return best_dir(dx / d, dy / d) if u.root <= 0 else 0
-        if d < 220 and u.root <= 0:
-            if math.hypot(u.x, u.y) > R_A * 0.80:
-                return best_dir(-dy / d, dx / d)
-            return best_dir(-dx / d, -dy / d)
+    # ---------- HYBRID_ORC: Dominator / Doomcryer ----------
+    if u.name in HYBRID_ORC_CLASSES:
+        if d <= 120:
+            if not enemy_ctrl:
+                for i in _ctrl_idxs(u, mask):
+                    return ret(10 + i)
+            for i in _debuff_idxs(u, mask):
+                return ret(10 + i)
+            for _, i in _dmg_idxs(u, mask):
+                return ret(10 + i)
+            if mask[9]:
+                return ret(9)
+            if d > 35 and u.root <= 0:
+                return ret(move_dir(dx / d, dy / d))
+            return ret(0)
+        if not u.los(e) or d > 550:
+            if u.root <= 0:
+                return ret(move_dir(dx / d, dy / d))
+            return ret(0)
+        if not enemy_ctrl:
+            for i in _ctrl_idxs(u, mask):
+                return ret(10 + i)
+        for _, i in _dmg_idxs(u, mask):
+            return ret(10 + i)
         if mask[9]:
-            return 9
-        return 0
-    if d <= u.auto_range and mask[9]:
-        return 9
-    if d > 45 and u.root <= 0:
-        return best_dir(dx / d, dy / d)
-    return 0
+            return ret(9)
+        return ret(0)
+
+    # ---------- MAGE: Archmage / Soultaker / Mystic Muse / Storm Screamer ----------
+    if u.name in MAGE_CLASSES:
+        if not u.los(e) or d > 550:
+            if u.root <= 0:
+                return ret(move_dir(dx / d, dy / d))
+            return ret(0)
+        if d < 220:
+            if u.root > 0:
+                return ret(0)
+            if math.hypot(u.x, u.y) > R_A * 0.80:
+                return ret(move_dir(-dy / d, dx / d) if u.x * dy - u.y * dx >= 0 else move_dir(dy / d, -dx / d))
+            return ret(move_dir(-dx / d, -dy / d))
+        if not enemy_ctrl and d < 350:
+            for i in _ctrl_idxs(u, mask):
+                return ret(10 + i)
+        for _, i in _dmg_idxs(u, mask):
+            return ret(10 + i)
+        return ret(0)
+
+    # ---------- ARCHER: Sagittarius / Moonlight Sentinel / Ghost Sentinel ----------
+    if u.name in ARCHER_CLASSES:
+        if not u.los(e) or d > 750:
+            if u.root <= 0:
+                return ret(move_dir(dx / d, dy / d))
+            return ret(0)
+        if not enemy_ctrl and d < 500:
+            for i in _ctrl_idxs(u, mask):
+                return ret(10 + i)
+        for _, i in _dmg_idxs(u, mask):
+            return ret(10 + i)
+        if mask[9]:
+            return ret(9)
+        if d < 250:
+            if u.root > 0:
+                return ret(0)
+            return ret(move_dir(-dx / d, -dy / d))
+        return ret(0)
+
+    # ---------- HEAL / SUMMON ----------
+    if u.name in HEAL_CLASSES or u.name in SUMMON_CLASSES:
+        if u.pet_hp <= 0.0:
+            for i, _ in _summons(u, mask):
+                return ret(10 + i)
+        if not u.los(e) or d > 550:
+            if u.root <= 0:
+                return ret(move_dir(dx / d, dy / d))
+            return ret(0)
+        if d < 220:
+            if u.root > 0:
+                return ret(0)
+            return ret(move_dir(-dx / d, -dy / d))
+        if not enemy_ctrl:
+            for i in _ctrl_idxs(u, mask):
+                return ret(10 + i)
+        for _, i in _dmg_idxs(u, mask):
+            return ret(10 + i)
+        if mask[9]:
+            return ret(9)
+        return ret(0)
+
+    # ---------- MELEE: всё остальное ----------
+    if d > 55:
+        for i, s in enumerate(u.skills):
+            if not mask[10 + i]:
+                continue
+            name = str(s.get("name", ""))
+            if name in ("Dash", "Sprint"):
+                return ret(10 + i)
+        if u.root <= 0:
+            return ret(move_dir(dx / d, dy / d))
+        if mask[9]:
+            return ret(9)
+        return ret(0)
+    for _, i in _dmg_idxs(u, mask):
+        if u.skills[i].get("category") in DAMAGE_CATS and not u.skills[i].get("isMagic"):
+            return ret(10 + i)
+    if not enemy_ctrl:
+        for i in _ctrl_idxs(u, mask):
+            s = u.skills[i]
+            if "Root" in fx_names(s) or s.get("name") == "Shackle":
+                continue
+            return ret(10 + i)
+    if mask[9]:
+        return ret(9)
+    return ret(0)
