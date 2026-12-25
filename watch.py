@@ -163,6 +163,14 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
     _t_lbl, _t_col = _t_map.get(_tgt, (f"Таргет: {_tgt}", (200, 200, 200)))
     text(_t_lbl, yy, small, _t_col); yy += 18
     text(f"Осталось сек: {max(0.0, timer_left):.1f}", yy, small, (255, 220, 120)); yy += 22
+    acd = getattr(u, "auto_cd", 0.0)
+    if getattr(u, "auto_range", 0) >= 800 and acd > 0:
+        acd_max = max(float(getattr(u, "auto_cd_max", 1000.0)), 1.0)
+        bp = max(0.0, min(1.0, acd / acd_max))
+        bx = xc - 60
+        pygame.draw.rect(screen, (45, 25, 25), (bx, yy, 120, 6))
+        pygame.draw.rect(screen, (230, 65, 65), (bx, yy, int(120 * bp), 6))
+        yy += 11
     text("---", yy, small, (120, 120, 120)); yy += 16
 
     # CP / HP / MP — широкие цветные полоски (w=240, h=18) с белым текстом по центру внутри
@@ -186,8 +194,9 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
         t = getattr(u, k, 0)
         if t > 0 and k in POSITIVE:
             eff_items.append((EFF_GREEN, k, t / 1000.0))
+    deb_keys = getattr(u, "active_debuffs", {})
     for nm, rem_ms in getattr(u, "active_buffs", {}).items():
-        if rem_ms > 0 and "Song of " not in nm and "Dance of " not in nm:
+        if rem_ms > 0 and "Song of " not in nm and "Dance of " not in nm and nm not in deb_keys:
             eff_items.append((EFF_GREEN, nm, rem_ms / 1000.0))
     # 2) Активные песни и танцы — жёлтые
     for nm, rem_ms in getattr(u, "active_buffs", {}).items():
@@ -202,6 +211,11 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
         if rem_ms > 0:
             eff_items.append((EFF_RED, nm, rem_ms / 1000.0))
     # 4) Тогглы — синие, строго в самом конце
+    cstates = getattr(u, "cubic_states", {})
+    for nm in getattr(u, "active_cubics", set()):
+        st = cstates.get(nm)
+        sec = (st["rem_ms"] / 1000.0) if st else None
+        eff_items.append(((185, 85, 245), nm, sec))
     for nm in getattr(u, "active_toggles", set()):
         eff_items.append(((60, 140, 255), nm, None))
     yy = eff_grid(yy, eff_items)
@@ -268,9 +282,9 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
         if c > 0:
             cd_list.append((_skill_name(u, idx), c / 1000.0))
     if cd_list:
-        text("Кулдауны:", yy, small, (220, 120, 220)); yy += 14
+        text("Кулдауны:", yy, small, (110, 200, 245)); yy += 14
         for nm, rem in cd_list[:3]:
-            text(f"  {nm}: {rem:.1f}s", yy, small, (220, 120, 220)); yy += 14
+            text(f"  {nm}: {rem:.1f}s", yy, small, (110, 200, 245)); yy += 14
     else:
         text("Кулдаунов нет", yy, small, (150, 150, 150)); yy += 14
 
@@ -291,6 +305,15 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
             text(f"  {h}", yy, small, (180, 240, 180)); yy += 14
     else:
         text("  —", yy, small, (150, 150, 150)); yy += 14
+    yy += 6
+
+    clogs = getattr(u, "cubic_logs", [])
+    text("Кубики (3):", yy, small, (195, 110, 255)); yy += 14
+    if clogs:
+        for cl in clogs[-3:]:
+            text(f"  {cl}", yy, small, (220, 175, 255)); yy += 14
+    else:
+        text("  -", yy, small, (150, 150, 150)); yy += 14
     yy += 6
 
     # --- блок "Последние 10 скиллов" в нижней части панели ---
@@ -405,12 +428,17 @@ def main():
             if cast is not None and (prev is None or prev[0] is None):
                 i, _ = cast
                 cname = _skill_name(uu, i)
-                PREV_DMG[key] = dmg_dealt
+                sk_obj = uu.skills[i] if 0 <= i < len(getattr(uu, "skills", [])) else {}
+                fx_n = {fx.get("name") for fx in (sk_obj.get("effects") or []) if isinstance(fx, dict)}
+                is_atk_sk = sk_obj.get("category") in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain") or bool(fx_n & {"PhysicalDamage", "MagicalDamage", "HpDrain", "FatalBlow"})
+                PREV_DMG[key] = dmg_dealt if is_atk_sk else None
                 names.append([cname, 0])
             if prev is not None and prev[0] is not None and cast is None:
-                delta = int(round(dmg_dealt - PREV_DMG.get(key, dmg_dealt)))
-                if delta > 0 and names:
-                    names[-1][1] = delta
+                if PREV_DMG.get(key) is not None:
+                    delta = int(round(dmg_dealt - PREV_DMG[key]))
+                    if delta > 0 and names:
+                        names[-1][1] = delta
+                PREV_DMG[key] = None
             PREV_STATE[key] = (cast, list(cd))
             if len(names) > 10:
                 del names[:-10]

@@ -1879,27 +1879,6 @@
           "reuse_ms": 175447.83983140145
         },
         {
-          "id": 286,
-          "name": "Provoke",
-          "level": 3,
-          "operateType": "A1",
-          "targetType": "AURA",
-          "isMagic": false,
-          "mp": 83.0,
-          "range": null,
-          "base_cast_ms": 1500,
-          "base_reuse_ms": 15000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": null,
-          "effects": [],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 974.7102212855636,
-          "reuse_ms": 9747.102212855636
-        },
-        {
           "id": 130,
           "name": "Thrill Fight",
           "level": 2,
@@ -2008,41 +1987,6 @@
           "summon": null,
           "cast_ms": 974.7102212855636,
           "reuse_ms": 2339304.531085353
-        },
-        {
-          "id": 421,
-          "name": "Fell Swoop",
-          "level": 5,
-          "operateType": "A2",
-          "targetType": "SELF",
-          "isMagic": false,
-          "mp": 34.0,
-          "range": null,
-          "base_cast_ms": 2000,
-          "base_reuse_ms": 120000,
-          "abnormalTime": 60,
-          "abnormalType": "POSSESSION",
-          "power": null,
-          "effects": [
-            {
-              "name": "Buff",
-              "add": {
-                "stat": "atkCountMax",
-                "value": [
-                  3,
-                  4,
-                  5,
-                  6,
-                  7
-                ]
-              }
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1299.6136283807516,
-          "reuse_ms": 77976.81770284509
         },
         {
           "id": 424,
@@ -2531,32 +2475,6 @@
           "reuse_ms": 361079.98698810855
         },
         {
-          "id": 438,
-          "name": "Soul of the Phoenix",
-          "level": 1,
-          "operateType": "A2",
-          "targetType": "SELF",
-          "isMagic": true,
-          "mp": 250.0,
-          "range": null,
-          "base_cast_ms": 4000,
-          "base_reuse_ms": 3600000,
-          "abnormalTime": 1800,
-          "abnormalType": "RESURRECTION_SPECIAL",
-          "power": 100.0,
-          "effects": [
-            {
-              "name": "ResurrectionSpecial",
-              "power": 100
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 3703.703703703704,
-          "reuse_ms": 3333333.3333333335
-        },
-        {
           "id": 49,
           "name": "Holy Strike",
           "level": 26,
@@ -2580,37 +2498,6 @@
           "summon": null,
           "cast_ms": 1759.2592592592594,
           "reuse_ms": 3703.703703703704
-        },
-        {
-          "id": 405,
-          "name": "Banish Undead",
-          "level": 10,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 68.0,
-          "range": 150,
-          "base_cast_ms": 2000,
-          "base_reuse_ms": 20000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 30.0,
-          "effects": [
-            {
-              "name": "RunAway",
-              "power": 30,
-              "time": 20
-            },
-            {
-              "name": "Lethal",
-              "fullLethal": 25
-            }
-          ],
-          "category": "Blow",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1203.5999566270286,
-          "reuse_ms": 12035.999566270286
         },
         {
           "id": 400,
@@ -2788,35 +2675,6 @@
           "summon": null,
           "cast_ms": 3703.703703703704,
           "reuse_ms": 5555.555555555556
-        },
-        {
-          "id": 97,
-          "name": "Sanctuary",
-          "level": 11,
-          "operateType": "A2",
-          "targetType": "AREA",
-          "isMagic": false,
-          "mp": 51.0,
-          "range": null,
-          "base_cast_ms": 1500,
-          "base_reuse_ms": 8000,
-          "abnormalTime": 15,
-          "abnormalType": "PA_DOWN",
-          "power": null,
-          "effects": [
-            {
-              "name": "Debuff",
-              "mul": {
-                "stat": "pAtk",
-                "value": 0.77
-              }
-            }
-          ],
-          "category": "Debuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 902.6999674702714,
-          "reuse_ms": 4814.3998265081145
         },
         {
           "id": 403,
@@ -3027,38 +2885,6 @@
           "summon": null,
           "cast_ms": 3703.703703703704,
           "reuse_ms": 9259.25925925926
-        },
-        {
-          "id": 28,
-          "name": "Aggression",
-          "level": 49,
-          "operateType": "A2",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 68.0,
-          "range": null,
-          "base_cast_ms": 1000,
-          "base_reuse_ms": 3000,
-          "abnormalTime": 3,
-          "abnormalType": "TARGET_LOCK",
-          "power": 1963.0,
-          "effects": [
-            {
-              "name": "TargetMe",
-              "chance": 60
-            },
-            {
-              "name": "GetAgro",
-              "chance": 60,
-              "affectPlayers": "true",
-              "range": 500
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 601.7999783135143,
-          "reuse_ms": 1805.3999349405428
         },
         {
           "id": 18,
@@ -3436,6 +3262,31 @@
           "summon": null,
           "cast_ms": null,
           "reuse_ms": null
+        },
+        {
+          "id": 28,
+          "name": "Aggression",
+          "level": 49,
+          "operateType": "A1",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 50.0,
+          "range": 600,
+          "base_cast_ms": 700,
+          "base_reuse_ms": 3000,
+          "abnormalTime": 3,
+          "abnormalType": "TARGET_LOCK",
+          "power": 5000.0,
+          "effects": [
+            {
+              "name": "Debuff"
+            }
+          ],
+          "category": "Debuff",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 500.0,
+          "reuse_ms": 2500.0
         }
       ]
     },
@@ -3818,37 +3669,6 @@
           "reuse_ms": 6619.799761448657
         },
         {
-          "id": 450,
-          "name": "Banish Seraph",
-          "level": 10,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 68.0,
-          "range": 150,
-          "base_cast_ms": 4000,
-          "base_reuse_ms": 20000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 30.0,
-          "effects": [
-            {
-              "name": "RunAway",
-              "power": 30,
-              "chance": 20
-            },
-            {
-              "name": "Lethal",
-              "halfLethal": 50
-            }
-          ],
-          "category": "Blow",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 2407.1999132540573,
-          "reuse_ms": 12035.999566270286
-        },
-        {
           "id": 3,
           "name": "Power Strike",
           "level": 9,
@@ -3976,40 +3796,6 @@
           "summon": null,
           "cast_ms": 2777.777777777778,
           "reuse_ms": 27777.777777777777
-        },
-        {
-          "id": 103,
-          "name": "Corpse Plague",
-          "level": 4,
-          "operateType": "A2",
-          "targetType": "AREA_CORPSE_MOB",
-          "isMagic": true,
-          "mp": 33.0,
-          "range": 400,
-          "base_cast_ms": 1500,
-          "base_reuse_ms": 20000,
-          "abnormalTime": 30,
-          "abnormalType": "POISON",
-          "power": 144.0,
-          "effects": [
-            {
-              "name": "DamOverTime",
-              "power": [
-                93,
-                114,
-                132,
-                144
-              ]
-            },
-            {
-              "name": "ConsumeBody"
-            }
-          ],
-          "category": "Debuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1388.888888888889,
-          "reuse_ms": 18518.51851851852
         },
         {
           "id": 403,
@@ -4153,38 +3939,6 @@
           "reuse_ms": 9259.25925925926
         },
         {
-          "id": 28,
-          "name": "Aggression",
-          "level": 49,
-          "operateType": "A2",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 68.0,
-          "range": null,
-          "base_cast_ms": 1000,
-          "base_reuse_ms": 3000,
-          "abnormalTime": 3,
-          "abnormalType": "TARGET_LOCK",
-          "power": 1963.0,
-          "effects": [
-            {
-              "name": "TargetMe",
-              "chance": 60
-            },
-            {
-              "name": "GetAgro",
-              "chance": 60,
-              "affectPlayers": "true",
-              "range": 500
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 601.7999783135143,
-          "reuse_ms": 1805.3999349405428
-        },
-        {
           "id": 18,
           "name": "Aura of Hate",
           "level": 37,
@@ -4215,51 +3969,6 @@
           "summon": null,
           "cast_ms": 722.1599739762171,
           "reuse_ms": 1805.3999349405428
-        },
-        {
-          "id": 46,
-          "name": "Life Scavenge",
-          "level": 15,
-          "operateType": "A1",
-          "targetType": "CORPSE_MOB",
-          "isMagic": true,
-          "mp": 69.0,
-          "range": 400,
-          "base_cast_ms": 1500,
-          "base_reuse_ms": 20000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 100.0,
-          "effects": [
-            {
-              "name": "HpByLevel",
-              "power": [
-                105,
-                113,
-                122,
-                131,
-                140,
-                150,
-                159,
-                169,
-                180,
-                190,
-                201,
-                211,
-                222,
-                232,
-                243
-              ]
-            },
-            {
-              "name": "ConsumeBody"
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1388.888888888889,
-          "reuse_ms": 18518.51851851852
         },
         {
           "id": 82,
@@ -4501,6 +4210,31 @@
           "summon": null,
           "cast_ms": null,
           "reuse_ms": null
+        },
+        {
+          "id": 28,
+          "name": "Aggression",
+          "level": 49,
+          "operateType": "A1",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 50.0,
+          "range": 600,
+          "base_cast_ms": 700,
+          "base_reuse_ms": 3000,
+          "abnormalTime": 3,
+          "abnormalType": "TARGET_LOCK",
+          "power": 5000.0,
+          "effects": [
+            {
+              "name": "Debuff"
+            }
+          ],
+          "category": "Debuff",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 500.0,
+          "reuse_ms": 2500.0
         }
       ]
     },
@@ -5433,7 +5167,7 @@
     "93": {
       "classId": 93,
       "name": "Adventurer",
-      "archetype": "WARRIOR_HEAVY",
+      "archetype": "DAGGER_LIGHT",
       "equipment": {
         "armor": "HEAVY",
         "weapon": "Tallum Heavy + Forgotten Blade [Focus] / Heavens Divider",
@@ -6303,32 +6037,6 @@
           "summon": null,
           "cast_ms": 443.3910762552761,
           "reuse_ms": 35471.28610042209
-        },
-        {
-          "id": 51,
-          "name": "Lure",
-          "level": 1,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 44.0,
-          "range": 400,
-          "base_cast_ms": 1500,
-          "base_reuse_ms": 10000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 500.0,
-          "effects": [
-            {
-              "name": "AddHate",
-              "power": 500
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 665.0866143829141,
-          "reuse_ms": 4433.910762552761
         },
         {
           "id": 111,
@@ -7816,48 +7524,6 @@
           "reuse_ms": 1639.7747976954518
         },
         {
-          "id": 1027,
-          "name": "Group Heal",
-          "level": 3,
-          "operateType": "A1",
-          "targetType": "PARTY",
-          "isMagic": true,
-          "mp": 43.0,
-          "range": null,
-          "base_cast_ms": 7000,
-          "base_reuse_ms": 25000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 86.0,
-          "effects": [
-            {
-              "name": "Heal",
-              "power": [
-                66,
-                76,
-                86,
-                97,
-                108,
-                121,
-                141,
-                148,
-                156,
-                179,
-                188,
-                196,
-                222,
-                231,
-                241
-              ]
-            }
-          ],
-          "category": "Heal",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 3826.1411946227204,
-          "reuse_ms": 13664.78998079543
-        },
-        {
           "id": 1232,
           "name": "Blazing Skin",
           "level": 3,
@@ -7951,67 +7617,6 @@
           "summon": null,
           "cast_ms": 2186.366396927269,
           "reuse_ms": 1967729.757234542
-        },
-        {
-          "id": 1126,
-          "name": "Servitor Recharge",
-          "level": 6,
-          "operateType": "A1",
-          "targetType": "SERVITOR",
-          "isMagic": true,
-          "mp": 60.0,
-          "range": 400,
-          "base_cast_ms": 4000,
-          "base_reuse_ms": 12000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 60.0,
-          "effects": [
-            {
-              "name": "ManaHealByLevel",
-              "power": [
-                41,
-                44,
-                49,
-                52,
-                57,
-                60,
-                66,
-                70,
-                73,
-                77,
-                81,
-                86,
-                90,
-                94,
-                98,
-                102,
-                104,
-                106,
-                108,
-                110,
-                113,
-                115,
-                116,
-                118,
-                120,
-                122,
-                124,
-                126,
-                128,
-                129,
-                131,
-                133,
-                134,
-                136
-              ]
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 2186.366396927269,
-          "reuse_ms": 6559.099190781807
         },
         {
           "id": 1157,
@@ -9853,48 +9458,6 @@
           "reuse_ms": 1639.7747976954518
         },
         {
-          "id": 1027,
-          "name": "Group Heal",
-          "level": 3,
-          "operateType": "A1",
-          "targetType": "PARTY",
-          "isMagic": true,
-          "mp": 43.0,
-          "range": null,
-          "base_cast_ms": 7000,
-          "base_reuse_ms": 25000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 86.0,
-          "effects": [
-            {
-              "name": "Heal",
-              "power": [
-                66,
-                76,
-                86,
-                97,
-                108,
-                121,
-                141,
-                148,
-                156,
-                179,
-                188,
-                196,
-                222,
-                231,
-                241
-              ]
-            }
-          ],
-          "category": "Heal",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 3826.1411946227204,
-          "reuse_ms": 13664.78998079543
-        },
-        {
           "id": 1151,
           "name": "Corpse Life Drain",
           "level": 16,
@@ -10009,32 +9572,6 @@
           "reuse_ms": null
         },
         {
-          "id": 1156,
-          "name": "Forget",
-          "level": 13,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": true,
-          "mp": 69.0,
-          "range": 400,
-          "base_cast_ms": 1500,
-          "base_reuse_ms": 20000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": null,
-          "effects": [
-            {
-              "name": "DeleteHateOfMe",
-              "chance": 50
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 819.8873988477259,
-          "reuse_ms": 10931.831984636345
-        },
-        {
           "id": 1159,
           "name": "Curse Death Link",
           "level": 22,
@@ -10094,67 +9631,6 @@
           "summon": null,
           "cast_ms": 2186.366396927269,
           "reuse_ms": 3279.5495953909035
-        },
-        {
-          "id": 1126,
-          "name": "Servitor Recharge",
-          "level": 6,
-          "operateType": "A1",
-          "targetType": "SERVITOR",
-          "isMagic": true,
-          "mp": 60.0,
-          "range": 400,
-          "base_cast_ms": 4000,
-          "base_reuse_ms": 12000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 60.0,
-          "effects": [
-            {
-              "name": "ManaHealByLevel",
-              "power": [
-                41,
-                44,
-                49,
-                52,
-                57,
-                60,
-                66,
-                70,
-                73,
-                77,
-                81,
-                86,
-                90,
-                94,
-                98,
-                102,
-                104,
-                106,
-                108,
-                110,
-                113,
-                115,
-                116,
-                118,
-                120,
-                122,
-                124,
-                126,
-                128,
-                129,
-                131,
-                133,
-                134,
-                136
-              ]
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 2186.366396927269,
-          "reuse_ms": 6559.099190781807
         },
         {
           "id": 1144,
@@ -11914,109 +11390,6 @@
           "reuse_ms": 1639.7747976954518
         },
         {
-          "id": 1027,
-          "name": "Group Heal",
-          "level": 3,
-          "operateType": "A1",
-          "targetType": "PARTY",
-          "isMagic": true,
-          "mp": 43.0,
-          "range": null,
-          "base_cast_ms": 7000,
-          "base_reuse_ms": 25000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 86.0,
-          "effects": [
-            {
-              "name": "Heal",
-              "power": [
-                66,
-                76,
-                86,
-                97,
-                108,
-                121,
-                141,
-                148,
-                156,
-                179,
-                188,
-                196,
-                222,
-                231,
-                241
-              ]
-            }
-          ],
-          "category": "Heal",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 3826.1411946227204,
-          "reuse_ms": 13664.78998079543
-        },
-        {
-          "id": 1126,
-          "name": "Servitor Recharge",
-          "level": 34,
-          "operateType": "A1",
-          "targetType": "SERVITOR",
-          "isMagic": true,
-          "mp": 137.0,
-          "range": 400,
-          "base_cast_ms": 4000,
-          "base_reuse_ms": 12000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 136.0,
-          "effects": [
-            {
-              "name": "ManaHealByLevel",
-              "power": [
-                41,
-                44,
-                49,
-                52,
-                57,
-                60,
-                66,
-                70,
-                73,
-                77,
-                81,
-                86,
-                90,
-                94,
-                98,
-                102,
-                104,
-                106,
-                108,
-                110,
-                113,
-                115,
-                116,
-                118,
-                120,
-                122,
-                124,
-                126,
-                128,
-                129,
-                131,
-                133,
-                134,
-                136
-              ]
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 2186.366396927269,
-          "reuse_ms": 6559.099190781807
-        },
-        {
           "id": 1140,
           "name": "Servitor Physical Shield",
           "level": 3,
@@ -12362,33 +11735,6 @@
           "summon": null,
           "cast_ms": 2186.366396927269,
           "reuse_ms": 16397.747976954517
-        },
-        {
-          "id": 1403,
-          "name": "Summon Friend",
-          "level": 1,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": true,
-          "mp": 180.0,
-          "range": -2,
-          "base_cast_ms": 15000,
-          "base_reuse_ms": 450000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": null,
-          "effects": [
-            {
-              "name": "CallPc",
-              "itemId": 8615,
-              "itemCount": 1
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 8198.873988477259,
-          "reuse_ms": 245966.21965431774
         },
         {
           "id": 1078,
@@ -12891,32 +12237,6 @@
           "reuse_ms": 65590.99190781807
         },
         {
-          "id": 1426,
-          "name": "Miracle",
-          "level": 1,
-          "operateType": "A1",
-          "targetType": "CLAN",
-          "isMagic": true,
-          "mp": 72.0,
-          "range": null,
-          "base_cast_ms": 5000,
-          "base_reuse_ms": 3600000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 100.0,
-          "effects": [
-            {
-              "name": "HealPercent",
-              "power": 100
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 2732.957996159086,
-          "reuse_ms": 1967729.757234542
-        },
-        {
           "id": 1398,
           "name": "Mana Burn",
           "level": 10,
@@ -13407,104 +12727,6 @@
           "reuse_ms": 4372.732793854538
         },
         {
-          "id": 1219,
-          "name": "Greater Group Heal",
-          "level": 33,
-          "operateType": "A2",
-          "targetType": "PARTY",
-          "isMagic": true,
-          "mp": 239.0,
-          "range": null,
-          "base_cast_ms": 7000,
-          "base_reuse_ms": 25000,
-          "abnormalTime": 15,
-          "abnormalType": "LIFE_FORCE_OTHERS",
-          "power": 16.0,
-          "effects": [
-            {
-              "name": "HealOverTime",
-              "power": [
-                7,
-                7,
-                8,
-                8,
-                8,
-                9,
-                9,
-                10,
-                10,
-                10,
-                11,
-                11,
-                12,
-                12,
-                12,
-                12,
-                13,
-                13,
-                13,
-                14,
-                14,
-                14,
-                14,
-                15,
-                15,
-                15,
-                15,
-                15,
-                16,
-                16,
-                16,
-                16,
-                16
-              ]
-            },
-            {
-              "name": "Heal",
-              "power": [
-                249,
-                259,
-                268,
-                286,
-                297,
-                306,
-                326,
-                335,
-                345,
-                365,
-                375,
-                386,
-                406,
-                416,
-                425,
-                435,
-                444,
-                454,
-                464,
-                473,
-                482,
-                491,
-                501,
-                509,
-                517,
-                526,
-                534,
-                542,
-                549,
-                557,
-                564,
-                570,
-                577
-              ]
-            }
-          ],
-          "category": "Heal",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 3826.1411946227204,
-          "reuse_ms": 13664.78998079543
-        },
-        {
           "id": 1218,
           "name": "Greater Battle Heal",
           "level": 33,
@@ -13787,38 +13009,6 @@
           "reuse_ms": 3279.5495953909035
         },
         {
-          "id": 1402,
-          "name": "Major Group Heal",
-          "level": 5,
-          "operateType": "A1",
-          "targetType": "PARTY",
-          "isMagic": true,
-          "mp": 239.0,
-          "range": null,
-          "base_cast_ms": 7000,
-          "base_reuse_ms": 10000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 1170.0,
-          "effects": [
-            {
-              "name": "Heal",
-              "power": [
-                902,
-                979,
-                1050,
-                1115,
-                1170
-              ]
-            }
-          ],
-          "category": "Heal",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 3826.1411946227204,
-          "reuse_ms": 5465.915992318172
-        },
-        {
           "id": 1011,
           "name": "Heal",
           "level": 18,
@@ -13906,48 +13096,6 @@
           "reuse_ms": 1639.7747976954518
         },
         {
-          "id": 1027,
-          "name": "Group Heal",
-          "level": 15,
-          "operateType": "A1",
-          "targetType": "PARTY",
-          "isMagic": true,
-          "mp": 103.0,
-          "range": null,
-          "base_cast_ms": 7000,
-          "base_reuse_ms": 25000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 241.0,
-          "effects": [
-            {
-              "name": "Heal",
-              "power": [
-                66,
-                76,
-                86,
-                97,
-                108,
-                121,
-                141,
-                148,
-                156,
-                179,
-                188,
-                196,
-                222,
-                231,
-                241
-              ]
-            }
-          ],
-          "category": "Heal",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 3826.1411946227204,
-          "reuse_ms": 13664.78998079543
-        },
-        {
           "id": 1216,
           "name": "Self Heal",
           "level": 1,
@@ -13972,32 +13120,6 @@
           "summon": null,
           "cast_ms": 2732.957996159086,
           "reuse_ms": 5465.915992318172
-        },
-        {
-          "id": 1075,
-          "name": "Peace",
-          "level": 15,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": true,
-          "mp": 55.0,
-          "range": 600,
-          "base_cast_ms": 4000,
-          "base_reuse_ms": 20000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": null,
-          "effects": [
-            {
-              "name": "DeleteHate",
-              "chance": 40
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 2186.366396927269,
-          "reuse_ms": 10931.831984636345
         },
         {
           "id": 1034,
@@ -15408,48 +14530,6 @@
           "reuse_ms": 1639.7747976954518
         },
         {
-          "id": 1027,
-          "name": "Group Heal",
-          "level": 15,
-          "operateType": "A1",
-          "targetType": "PARTY",
-          "isMagic": true,
-          "mp": 103.0,
-          "range": null,
-          "base_cast_ms": 7000,
-          "base_reuse_ms": 25000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 241.0,
-          "effects": [
-            {
-              "name": "Heal",
-              "power": [
-                66,
-                76,
-                86,
-                97,
-                108,
-                121,
-                141,
-                148,
-                156,
-                179,
-                188,
-                196,
-                222,
-                231,
-                241
-              ]
-            }
-          ],
-          "category": "Heal",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 3826.1411946227204,
-          "reuse_ms": 13664.78998079543
-        },
-        {
           "id": 1216,
           "name": "Self Heal",
           "level": 1,
@@ -16412,32 +15492,6 @@
           "summon": null,
           "cast_ms": 2186.366396927269,
           "reuse_ms": 3279.5495953909035
-        },
-        {
-          "id": 1075,
-          "name": "Peace",
-          "level": 1,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": true,
-          "mp": 24.0,
-          "range": 600,
-          "base_cast_ms": 4000,
-          "base_reuse_ms": 20000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": null,
-          "effects": [
-            {
-              "name": "DeleteHate",
-              "chance": 40
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 2186.366396927269,
-          "reuse_ms": 10931.831984636345
         }
       ]
     },
@@ -16959,35 +16013,6 @@
           "reuse_ms": 4505.784453014005
         },
         {
-          "id": 107,
-          "name": "Holy Aura",
-          "level": 9,
-          "operateType": "A2",
-          "targetType": "AREA",
-          "isMagic": false,
-          "mp": 51.0,
-          "range": null,
-          "base_cast_ms": 2000,
-          "base_reuse_ms": 40000,
-          "abnormalTime": 30,
-          "abnormalType": "ROOT_MAGICALLY",
-          "power": null,
-          "effects": [
-            {
-              "name": "Root"
-            },
-            {
-              "name": "DefenceTrait",
-              "HOLD": 100
-            }
-          ],
-          "category": "Debuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1126.4461132535012,
-          "reuse_ms": 22528.92226507002
-        },
-        {
           "id": 58,
           "name": "Elemental Heal",
           "level": 55,
@@ -17068,117 +16093,6 @@
           "summon": null,
           "cast_ms": 4385.964912280701,
           "reuse_ms": 8771.929824561403
-        },
-        {
-          "id": 15,
-          "name": "Charm",
-          "level": 52,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": true,
-          "mp": 35.0,
-          "range": 600,
-          "base_cast_ms": 1500,
-          "base_reuse_ms": 60000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": -458.0,
-          "effects": [
-            {
-              "name": "AddHate",
-              "power": [
-                -132,
-                -137,
-                -143,
-                -153,
-                -159,
-                -164,
-                -176,
-                -182,
-                -188,
-                -200,
-                -206,
-                -213,
-                -225,
-                -232,
-                -239,
-                -252,
-                -259,
-                -266,
-                -272,
-                -279,
-                -286,
-                -293,
-                -300,
-                -307,
-                -313,
-                -320,
-                -327,
-                -334,
-                -340,
-                -347,
-                -353,
-                -360,
-                -366,
-                -373,
-                -379,
-                -385,
-                -391,
-                -396,
-                -402,
-                -407,
-                -413,
-                -418,
-                -423,
-                -428,
-                -432,
-                -437,
-                -441,
-                -445,
-                -449,
-                -452,
-                -455,
-                -458
-              ]
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1315.7894736842104,
-          "reuse_ms": 52631.57894736842
-        },
-        {
-          "id": 28,
-          "name": "Aggression",
-          "level": 49,
-          "operateType": "A2",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 68.0,
-          "range": null,
-          "base_cast_ms": 1000,
-          "base_reuse_ms": 3000,
-          "abnormalTime": 3,
-          "abnormalType": "TARGET_LOCK",
-          "power": 1963.0,
-          "effects": [
-            {
-              "name": "TargetMe",
-              "chance": 60
-            },
-            {
-              "name": "GetAgro",
-              "chance": 60,
-              "affectPlayers": "true",
-              "range": 500
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 563.2230566267506,
-          "reuse_ms": 1689.6691698802517
         },
         {
           "id": 18,
@@ -17627,6 +16541,31 @@
           "summon": null,
           "cast_ms": 3508.771929824561,
           "reuse_ms": 5263.157894736842
+        },
+        {
+          "id": 28,
+          "name": "Aggression",
+          "level": 49,
+          "operateType": "A1",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 50.0,
+          "range": 600,
+          "base_cast_ms": 700,
+          "base_reuse_ms": 3000,
+          "abnormalTime": 3,
+          "abnormalType": "TARGET_LOCK",
+          "power": 5000.0,
+          "effects": [
+            {
+              "name": "Debuff"
+            }
+          ],
+          "category": "Debuff",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 500.0,
+          "reuse_ms": 2500.0
         }
       ]
     },
@@ -18197,85 +17136,6 @@
           "reuse_ms": 8771.929824561403
         },
         {
-          "id": 15,
-          "name": "Charm",
-          "level": 52,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": true,
-          "mp": 35.0,
-          "range": 600,
-          "base_cast_ms": 1500,
-          "base_reuse_ms": 60000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": -458.0,
-          "effects": [
-            {
-              "name": "AddHate",
-              "power": [
-                -132,
-                -137,
-                -143,
-                -153,
-                -159,
-                -164,
-                -176,
-                -182,
-                -188,
-                -200,
-                -206,
-                -213,
-                -225,
-                -232,
-                -239,
-                -252,
-                -259,
-                -266,
-                -272,
-                -279,
-                -286,
-                -293,
-                -300,
-                -307,
-                -313,
-                -320,
-                -327,
-                -334,
-                -340,
-                -347,
-                -353,
-                -360,
-                -366,
-                -373,
-                -379,
-                -385,
-                -391,
-                -396,
-                -402,
-                -407,
-                -413,
-                -418,
-                -423,
-                -428,
-                -432,
-                -437,
-                -441,
-                -445,
-                -449,
-                -452,
-                -455,
-                -458
-              ]
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1315.7894736842104,
-          "reuse_ms": 52631.57894736842
-        },
-        {
           "id": 123,
           "name": "Spirit Barrier",
           "level": 3,
@@ -18755,38 +17615,6 @@
           "summon": null,
           "cast_ms": 521.5021768409184,
           "reuse_ms": 938703.9183136531
-        },
-        {
-          "id": 28,
-          "name": "Aggression",
-          "level": 12,
-          "operateType": "A2",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 31.0,
-          "range": null,
-          "base_cast_ms": 1000,
-          "base_reuse_ms": 3000,
-          "abnormalTime": 3,
-          "abnormalType": "TARGET_LOCK",
-          "power": 1021.0,
-          "effects": [
-            {
-              "name": "TargetMe",
-              "chance": 60
-            },
-            {
-              "name": "GetAgro",
-              "chance": 60,
-              "affectPlayers": "true",
-              "range": 500
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 521.5021768409184,
-          "reuse_ms": 1564.5065305227552
         },
         {
           "id": 112,
@@ -19689,85 +18517,6 @@
           "reuse_ms": 8771.929824561403
         },
         {
-          "id": 15,
-          "name": "Charm",
-          "level": 52,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": true,
-          "mp": 35.0,
-          "range": 600,
-          "base_cast_ms": 1500,
-          "base_reuse_ms": 60000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": -458.0,
-          "effects": [
-            {
-              "name": "AddHate",
-              "power": [
-                -132,
-                -137,
-                -143,
-                -153,
-                -159,
-                -164,
-                -176,
-                -182,
-                -188,
-                -200,
-                -206,
-                -213,
-                -225,
-                -232,
-                -239,
-                -252,
-                -259,
-                -266,
-                -272,
-                -279,
-                -286,
-                -293,
-                -300,
-                -307,
-                -313,
-                -320,
-                -327,
-                -334,
-                -340,
-                -347,
-                -353,
-                -360,
-                -366,
-                -373,
-                -379,
-                -385,
-                -391,
-                -396,
-                -402,
-                -407,
-                -413,
-                -418,
-                -423,
-                -428,
-                -432,
-                -437,
-                -441,
-                -445,
-                -449,
-                -452,
-                -455,
-                -458
-              ]
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1315.7894736842104,
-          "reuse_ms": 52631.57894736842
-        },
-        {
           "id": 312,
           "name": "Vicious Stance",
           "level": 20,
@@ -19982,32 +18731,6 @@
           "summon": null,
           "cast_ms": 3508.771929824561,
           "reuse_ms": 8771.929824561403
-        },
-        {
-          "id": 51,
-          "name": "Lure",
-          "level": 1,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 44.0,
-          "range": 400,
-          "base_cast_ms": 1500,
-          "base_reuse_ms": 10000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 500.0,
-          "effects": [
-            {
-              "name": "AddHate",
-              "power": 500
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 707.0063694267516,
-          "reuse_ms": 4713.375796178344
         },
         {
           "id": 111,
@@ -20853,85 +19576,6 @@
           "summon": null,
           "cast_ms": 4385.964912280701,
           "reuse_ms": 8771.929824561403
-        },
-        {
-          "id": 15,
-          "name": "Charm",
-          "level": 52,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": true,
-          "mp": 35.0,
-          "range": 600,
-          "base_cast_ms": 1500,
-          "base_reuse_ms": 60000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": -458.0,
-          "effects": [
-            {
-              "name": "AddHate",
-              "power": [
-                -132,
-                -137,
-                -143,
-                -153,
-                -159,
-                -164,
-                -176,
-                -182,
-                -188,
-                -200,
-                -206,
-                -213,
-                -225,
-                -232,
-                -239,
-                -252,
-                -259,
-                -266,
-                -272,
-                -279,
-                -286,
-                -293,
-                -300,
-                -307,
-                -313,
-                -320,
-                -327,
-                -334,
-                -340,
-                -347,
-                -353,
-                -360,
-                -366,
-                -373,
-                -379,
-                -385,
-                -391,
-                -396,
-                -402,
-                -407,
-                -413,
-                -418,
-                -423,
-                -428,
-                -432,
-                -437,
-                -441,
-                -445,
-                -449,
-                -452,
-                -455,
-                -458
-              ]
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1315.7894736842104,
-          "reuse_ms": 52631.57894736842
         },
         {
           "id": 312,
@@ -22914,48 +21558,6 @@
           "reuse_ms": 1565.241915266984
         },
         {
-          "id": 1027,
-          "name": "Group Heal",
-          "level": 3,
-          "operateType": "A1",
-          "targetType": "PARTY",
-          "isMagic": true,
-          "mp": 43.0,
-          "range": null,
-          "base_cast_ms": 7000,
-          "base_reuse_ms": 25000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 86.0,
-          "effects": [
-            {
-              "name": "Heal",
-              "power": [
-                66,
-                76,
-                86,
-                97,
-                108,
-                121,
-                141,
-                148,
-                156,
-                179,
-                188,
-                196,
-                222,
-                231,
-                241
-              ]
-            }
-          ],
-          "category": "Heal",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 3652.231135622963,
-          "reuse_ms": 13043.682627224867
-        },
-        {
           "id": 1182,
           "name": "Resist Aqua",
           "level": 3,
@@ -23116,67 +21718,6 @@
           "summon": null,
           "cast_ms": 2086.989220355979,
           "reuse_ms": 3130.483830533968
-        },
-        {
-          "id": 1126,
-          "name": "Servitor Recharge",
-          "level": 6,
-          "operateType": "A1",
-          "targetType": "SERVITOR",
-          "isMagic": true,
-          "mp": 60.0,
-          "range": 400,
-          "base_cast_ms": 4000,
-          "base_reuse_ms": 12000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 60.0,
-          "effects": [
-            {
-              "name": "ManaHealByLevel",
-              "power": [
-                41,
-                44,
-                49,
-                52,
-                57,
-                60,
-                66,
-                70,
-                73,
-                77,
-                81,
-                86,
-                90,
-                94,
-                98,
-                102,
-                104,
-                106,
-                108,
-                110,
-                113,
-                115,
-                116,
-                118,
-                120,
-                122,
-                124,
-                126,
-                128,
-                129,
-                131,
-                133,
-                134,
-                136
-              ]
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 2086.989220355979,
-          "reuse_ms": 6260.967661067936
         },
         {
           "id": 1145,
@@ -24762,109 +23303,6 @@
           "reuse_ms": 1565.241915266984
         },
         {
-          "id": 1027,
-          "name": "Group Heal",
-          "level": 3,
-          "operateType": "A1",
-          "targetType": "PARTY",
-          "isMagic": true,
-          "mp": 43.0,
-          "range": null,
-          "base_cast_ms": 7000,
-          "base_reuse_ms": 25000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 86.0,
-          "effects": [
-            {
-              "name": "Heal",
-              "power": [
-                66,
-                76,
-                86,
-                97,
-                108,
-                121,
-                141,
-                148,
-                156,
-                179,
-                188,
-                196,
-                222,
-                231,
-                241
-              ]
-            }
-          ],
-          "category": "Heal",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 3652.231135622963,
-          "reuse_ms": 13043.682627224867
-        },
-        {
-          "id": 1126,
-          "name": "Servitor Recharge",
-          "level": 34,
-          "operateType": "A1",
-          "targetType": "SERVITOR",
-          "isMagic": true,
-          "mp": 137.0,
-          "range": 400,
-          "base_cast_ms": 4000,
-          "base_reuse_ms": 12000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 136.0,
-          "effects": [
-            {
-              "name": "ManaHealByLevel",
-              "power": [
-                41,
-                44,
-                49,
-                52,
-                57,
-                60,
-                66,
-                70,
-                73,
-                77,
-                81,
-                86,
-                90,
-                94,
-                98,
-                102,
-                104,
-                106,
-                108,
-                110,
-                113,
-                115,
-                116,
-                118,
-                120,
-                122,
-                124,
-                126,
-                128,
-                129,
-                131,
-                133,
-                134,
-                136
-              ]
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 2086.989220355979,
-          "reuse_ms": 6260.967661067936
-        },
-        {
           "id": 1140,
           "name": "Servitor Physical Shield",
           "level": 3,
@@ -25205,33 +23643,6 @@
           "summon": null,
           "cast_ms": 2086.989220355979,
           "reuse_ms": 15652.419152669841
-        },
-        {
-          "id": 1403,
-          "name": "Summon Friend",
-          "level": 1,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": true,
-          "mp": 180.0,
-          "range": -2,
-          "base_cast_ms": 15000,
-          "base_reuse_ms": 450000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": null,
-          "effects": [
-            {
-              "name": "CallPc",
-              "itemId": 8615,
-              "itemCount": 1
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 7826.209576334921,
-          "reuse_ms": 234786.28729004762
         },
         {
           "id": 1078,
@@ -25663,32 +24074,6 @@
           "summon": null,
           "cast_ms": 2086.989220355979,
           "reuse_ms": 62609.676610679366
-        },
-        {
-          "id": 1428,
-          "name": "Mass Recharge",
-          "level": 1,
-          "operateType": "A1",
-          "targetType": "PARTY",
-          "isMagic": true,
-          "mp": 73.0,
-          "range": null,
-          "base_cast_ms": 5000,
-          "base_reuse_ms": 3600000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 1500.0,
-          "effects": [
-            {
-              "name": "ManaHealByLevel",
-              "power": 1500
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 2608.7365254449733,
-          "reuse_ms": 1878290.298320381
         },
         {
           "id": 1398,
@@ -26357,48 +24742,6 @@
           "summon": null,
           "cast_ms": 1043.4946101779894,
           "reuse_ms": 1565.241915266984
-        },
-        {
-          "id": 1027,
-          "name": "Group Heal",
-          "level": 15,
-          "operateType": "A1",
-          "targetType": "PARTY",
-          "isMagic": true,
-          "mp": 103.0,
-          "range": null,
-          "base_cast_ms": 7000,
-          "base_reuse_ms": 25000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 241.0,
-          "effects": [
-            {
-              "name": "Heal",
-              "power": [
-                66,
-                76,
-                86,
-                97,
-                108,
-                121,
-                141,
-                148,
-                156,
-                179,
-                188,
-                196,
-                222,
-                231,
-                241
-              ]
-            }
-          ],
-          "category": "Heal",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 3652.231135622963,
-          "reuse_ms": 13043.682627224867
         },
         {
           "id": 1216,
@@ -27573,37 +25916,6 @@
           "reuse_ms": 6275.914059555221
         },
         {
-          "id": 450,
-          "name": "Banish Seraph",
-          "level": 10,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 68.0,
-          "range": 150,
-          "base_cast_ms": 4000,
-          "base_reuse_ms": 20000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 30.0,
-          "effects": [
-            {
-              "name": "RunAway",
-              "power": 30,
-              "chance": 20
-            },
-            {
-              "name": "Lethal",
-              "halfLethal": 50
-            }
-          ],
-          "category": "Blow",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 2282.1505671109894,
-          "reuse_ms": 11410.752835554948
-        },
-        {
           "id": 3,
           "name": "Power Strike",
           "level": 9,
@@ -27730,40 +26042,6 @@
           "reuse_ms": 5454.545454545454
         },
         {
-          "id": 103,
-          "name": "Corpse Plague",
-          "level": 4,
-          "operateType": "A2",
-          "targetType": "AREA_CORPSE_MOB",
-          "isMagic": true,
-          "mp": 33.0,
-          "range": 400,
-          "base_cast_ms": 1500,
-          "base_reuse_ms": 20000,
-          "abnormalTime": 30,
-          "abnormalType": "POISON",
-          "power": 144.0,
-          "effects": [
-            {
-              "name": "DamOverTime",
-              "power": [
-                93,
-                114,
-                132,
-                144
-              ]
-            },
-            {
-              "name": "ConsumeBody"
-            }
-          ],
-          "category": "Debuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1363.6363636363635,
-          "reuse_ms": 18181.81818181818
-        },
-        {
           "id": 129,
           "name": "Poison",
           "level": 5,
@@ -27850,38 +26128,6 @@
           "reuse_ms": 54545.454545454544
         },
         {
-          "id": 28,
-          "name": "Aggression",
-          "level": 49,
-          "operateType": "A2",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 68.0,
-          "range": null,
-          "base_cast_ms": 1000,
-          "base_reuse_ms": 3000,
-          "abnormalTime": 3,
-          "abnormalType": "TARGET_LOCK",
-          "power": 1963.0,
-          "effects": [
-            {
-              "name": "TargetMe",
-              "chance": 60
-            },
-            {
-              "name": "GetAgro",
-              "chance": 60,
-              "affectPlayers": "true",
-              "range": 500
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 570.5376417777474,
-          "reuse_ms": 1711.612925333242
-        },
-        {
           "id": 18,
           "name": "Aura of Hate",
           "level": 37,
@@ -27912,32 +26158,6 @@
           "summon": null,
           "cast_ms": 684.6451701332968,
           "reuse_ms": 1711.612925333242
-        },
-        {
-          "id": 2,
-          "name": "Confusion",
-          "level": 19,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": true,
-          "mp": 35.0,
-          "range": 600,
-          "base_cast_ms": 1500,
-          "base_reuse_ms": 20000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": null,
-          "effects": [
-            {
-              "name": "RandomizeHate",
-              "chance": 80
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1363.6363636363635,
-          "reuse_ms": 18181.81818181818
         },
         {
           "id": 33,
@@ -28265,6 +26485,31 @@
           "summon": null,
           "cast_ms": 3636.363636363636,
           "reuse_ms": 5454.545454545454
+        },
+        {
+          "id": 28,
+          "name": "Aggression",
+          "level": 49,
+          "operateType": "A1",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 50.0,
+          "range": 600,
+          "base_cast_ms": 700,
+          "base_reuse_ms": 3000,
+          "abnormalTime": 3,
+          "abnormalType": "TARGET_LOCK",
+          "power": 5000.0,
+          "effects": [
+            {
+              "name": "Debuff"
+            }
+          ],
+          "category": "Debuff",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 500.0,
+          "reuse_ms": 2500.0
         }
       ]
     },
@@ -28875,32 +27120,6 @@
           "reuse_ms": 4928.404928404929
         },
         {
-          "id": 2,
-          "name": "Confusion",
-          "level": 19,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": true,
-          "mp": 35.0,
-          "range": 600,
-          "base_cast_ms": 1500,
-          "base_reuse_ms": 20000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": null,
-          "effects": [
-            {
-              "name": "RandomizeHate",
-              "chance": 80
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1363.6363636363635,
-          "reuse_ms": 18181.81818181818
-        },
-        {
           "id": 274,
           "name": "Dance of Fire",
           "level": 1,
@@ -29290,38 +27509,6 @@
           "summon": null,
           "cast_ms": 616.0506160506161,
           "reuse_ms": 1108891.108891109
-        },
-        {
-          "id": 28,
-          "name": "Aggression",
-          "level": 12,
-          "operateType": "A2",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 31.0,
-          "range": null,
-          "base_cast_ms": 1000,
-          "base_reuse_ms": 3000,
-          "abnormalTime": 3,
-          "abnormalType": "TARGET_LOCK",
-          "power": 1021.0,
-          "effects": [
-            {
-              "name": "TargetMe",
-              "chance": 60
-            },
-            {
-              "name": "GetAgro",
-              "chance": 60,
-              "affectPlayers": "true",
-              "range": 500
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 616.0506160506161,
-          "reuse_ms": 1848.1518481518483
         },
         {
           "id": 112,
@@ -30411,32 +28598,6 @@
           "reuse_ms": null
         },
         {
-          "id": 2,
-          "name": "Confusion",
-          "level": 19,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": true,
-          "mp": 35.0,
-          "range": 600,
-          "base_cast_ms": 1500,
-          "base_reuse_ms": 20000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": null,
-          "effects": [
-            {
-              "name": "RandomizeHate",
-              "chance": 80
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1363.6363636363635,
-          "reuse_ms": 18181.81818181818
-        },
-        {
           "id": 106,
           "name": "Veil",
           "level": 14,
@@ -31393,32 +29554,6 @@
           "summon": null,
           "cast_ms": null,
           "reuse_ms": null
-        },
-        {
-          "id": 2,
-          "name": "Confusion",
-          "level": 19,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": true,
-          "mp": 35.0,
-          "range": 600,
-          "base_cast_ms": 1500,
-          "base_reuse_ms": 20000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": null,
-          "effects": [
-            {
-              "name": "RandomizeHate",
-              "chance": 80
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1363.6363636363635,
-          "reuse_ms": 18181.81818181818
         },
         {
           "id": 303,
@@ -32982,102 +31117,6 @@
           "reuse_ms": null
         },
         {
-          "id": 1228,
-          "name": "Summon Silhouette",
-          "level": 4,
-          "operateType": "A1",
-          "targetType": "SELF",
-          "isMagic": true,
-          "mp": 60.0,
-          "range": null,
-          "base_cast_ms": 15000,
-          "base_reuse_ms": null,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": null,
-          "effects": [
-            {
-              "name": "Summon",
-              "npcId": [
-                14527,
-                14528,
-                14529,
-                14530,
-                14531,
-                14532,
-                14533,
-                14534,
-                14535,
-                14536,
-                14537,
-                14538,
-                14539,
-                14540,
-                14541,
-                14542,
-                14543,
-                14544
-              ],
-              "lifeTime": [
-                1200,
-                1200,
-                1200,
-                1200,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600
-              ],
-              "expMultiplier": 0.1
-            }
-          ],
-          "category": "Summon",
-          "back_only": false,
-          "summon": {
-            "npcId": 14530,
-            "name": "Silhouette",
-            "level": 54,
-            "hp": 2594,
-            "mp": 1102,
-            "pAtk": 381.6,
-            "mAtk": 267.81,
-            "pDef": 222.23,
-            "mDef": 190.45,
-            "atkSpd": 253,
-            "runSpd": 140,
-            "skills": [
-              {
-                "id": 4416,
-                "level": 9,
-                "name": "Undead"
-              },
-              {
-                "id": 4121,
-                "level": 1,
-                "name": "Summoned Monster Magic Protection"
-              },
-              {
-                "id": 4260,
-                "level": 3,
-                "name": "Steal Blood"
-              }
-            ],
-            "count": 1
-          },
-          "cast_ms": 8331.109480285544,
-          "reuse_ms": null
-        },
-        {
           "id": 1216,
           "name": "Self Heal",
           "level": 1,
@@ -33189,48 +31228,6 @@
           "summon": null,
           "cast_ms": 1110.8145973714059,
           "reuse_ms": 1666.2218960571088
-        },
-        {
-          "id": 1027,
-          "name": "Group Heal",
-          "level": 3,
-          "operateType": "A1",
-          "targetType": "PARTY",
-          "isMagic": true,
-          "mp": 43.0,
-          "range": null,
-          "base_cast_ms": 7000,
-          "base_reuse_ms": 25000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 86.0,
-          "effects": [
-            {
-              "name": "Heal",
-              "power": [
-                66,
-                76,
-                86,
-                97,
-                108,
-                121,
-                141,
-                148,
-                156,
-                179,
-                188,
-                196,
-                222,
-                231,
-                241
-              ]
-            }
-          ],
-          "category": "Heal",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 3887.8510907999207,
-          "reuse_ms": 13885.182467142573
         },
         {
           "id": 1224,
@@ -33440,67 +31437,6 @@
           "summon": null,
           "cast_ms": 2221.6291947428117,
           "reuse_ms": 3332.4437921142176
-        },
-        {
-          "id": 1126,
-          "name": "Servitor Recharge",
-          "level": 6,
-          "operateType": "A1",
-          "targetType": "SERVITOR",
-          "isMagic": true,
-          "mp": 60.0,
-          "range": 400,
-          "base_cast_ms": 4000,
-          "base_reuse_ms": 12000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 60.0,
-          "effects": [
-            {
-              "name": "ManaHealByLevel",
-              "power": [
-                41,
-                44,
-                49,
-                52,
-                57,
-                60,
-                66,
-                70,
-                73,
-                77,
-                81,
-                86,
-                90,
-                94,
-                98,
-                102,
-                104,
-                106,
-                108,
-                110,
-                113,
-                115,
-                116,
-                118,
-                120,
-                122,
-                124,
-                126,
-                128,
-                129,
-                131,
-                133,
-                134,
-                136
-              ]
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 2221.6291947428117,
-          "reuse_ms": 6664.887584228435
         },
         {
           "id": 1146,
@@ -34752,112 +32688,6 @@
           "reuse_ms": null
         },
         {
-          "id": 1228,
-          "name": "Summon Silhouette",
-          "level": 18,
-          "operateType": "A1",
-          "targetType": "SELF",
-          "isMagic": true,
-          "mp": 137.0,
-          "range": null,
-          "base_cast_ms": 15000,
-          "base_reuse_ms": null,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": null,
-          "effects": [
-            {
-              "name": "Summon",
-              "npcId": [
-                14527,
-                14528,
-                14529,
-                14530,
-                14531,
-                14532,
-                14533,
-                14534,
-                14535,
-                14536,
-                14537,
-                14538,
-                14539,
-                14540,
-                14541,
-                14542,
-                14543,
-                14544
-              ],
-              "lifeTime": [
-                1200,
-                1200,
-                1200,
-                1200,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600,
-                3600
-              ],
-              "expMultiplier": 0.1
-            }
-          ],
-          "category": "Summon",
-          "back_only": false,
-          "summon": {
-            "npcId": 14544,
-            "name": "Silhouette",
-            "level": 76,
-            "hp": 4351.967232,
-            "mp": 1540.8,
-            "pAtk": 815.37145,
-            "mAtk": 556.793,
-            "pDef": 323.78455,
-            "mDef": 236.93149,
-            "atkSpd": 253,
-            "runSpd": 140,
-            "skills": [
-              {
-                "id": 4121,
-                "level": 1,
-                "name": "Summoned Monster Magic Protection"
-              },
-              {
-                "id": 4260,
-                "level": 7,
-                "name": "Steal Blood"
-              },
-              {
-                "id": 4416,
-                "level": 9,
-                "name": "Undead"
-              },
-              {
-                "id": 5038,
-                "level": 7,
-                "name": "Summon PVP Penalty"
-              },
-              {
-                "id": 4260,
-                "level": 7,
-                "name": "Steal Blood"
-              }
-            ],
-            "count": 1
-          },
-          "cast_ms": 8331.109480285544,
-          "reuse_ms": null
-        },
-        {
           "id": 1278,
           "name": "Summon Soulless",
           "level": 14,
@@ -35191,109 +33021,6 @@
           "summon": null,
           "cast_ms": 1110.8145973714059,
           "reuse_ms": 1666.2218960571088
-        },
-        {
-          "id": 1027,
-          "name": "Group Heal",
-          "level": 3,
-          "operateType": "A1",
-          "targetType": "PARTY",
-          "isMagic": true,
-          "mp": 43.0,
-          "range": null,
-          "base_cast_ms": 7000,
-          "base_reuse_ms": 25000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 86.0,
-          "effects": [
-            {
-              "name": "Heal",
-              "power": [
-                66,
-                76,
-                86,
-                97,
-                108,
-                121,
-                141,
-                148,
-                156,
-                179,
-                188,
-                196,
-                222,
-                231,
-                241
-              ]
-            }
-          ],
-          "category": "Heal",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 3887.8510907999207,
-          "reuse_ms": 13885.182467142573
-        },
-        {
-          "id": 1126,
-          "name": "Servitor Recharge",
-          "level": 34,
-          "operateType": "A1",
-          "targetType": "SERVITOR",
-          "isMagic": true,
-          "mp": 137.0,
-          "range": 400,
-          "base_cast_ms": 4000,
-          "base_reuse_ms": 12000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 136.0,
-          "effects": [
-            {
-              "name": "ManaHealByLevel",
-              "power": [
-                41,
-                44,
-                49,
-                52,
-                57,
-                60,
-                66,
-                70,
-                73,
-                77,
-                81,
-                86,
-                90,
-                94,
-                98,
-                102,
-                104,
-                106,
-                108,
-                110,
-                113,
-                115,
-                116,
-                118,
-                120,
-                122,
-                124,
-                126,
-                128,
-                129,
-                131,
-                133,
-                134,
-                136
-              ]
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 2221.6291947428117,
-          "reuse_ms": 6664.887584228435
         },
         {
           "id": 1140,
@@ -35648,33 +33375,6 @@
           "summon": null,
           "cast_ms": 2221.6291947428117,
           "reuse_ms": 16662.21896057109
-        },
-        {
-          "id": 1403,
-          "name": "Summon Friend",
-          "level": 1,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": true,
-          "mp": 180.0,
-          "range": -2,
-          "base_cast_ms": 15000,
-          "base_reuse_ms": 450000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": null,
-          "effects": [
-            {
-              "name": "CallPc",
-              "itemId": 8615,
-              "itemCount": 1
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 8331.109480285544,
-          "reuse_ms": 249933.2844085663
         },
         {
           "id": 1078,
@@ -36172,32 +33872,6 @@
           "reuse_ms": 66648.87584228435
         },
         {
-          "id": 1428,
-          "name": "Mass Recharge",
-          "level": 1,
-          "operateType": "A1",
-          "targetType": "PARTY",
-          "isMagic": true,
-          "mp": 73.0,
-          "range": null,
-          "base_cast_ms": 5000,
-          "base_reuse_ms": 3600000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 1500.0,
-          "effects": [
-            {
-              "name": "ManaHealByLevel",
-              "power": 1500
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 2777.036493428515,
-          "reuse_ms": 1999466.2752685305
-        },
-        {
           "id": 1398,
           "name": "Mana Burn",
           "level": 10,
@@ -36569,104 +34243,6 @@
           "reuse_ms": 6664.887584228435
         },
         {
-          "id": 1219,
-          "name": "Greater Group Heal",
-          "level": 29,
-          "operateType": "A2",
-          "targetType": "PARTY",
-          "isMagic": true,
-          "mp": 228.0,
-          "range": null,
-          "base_cast_ms": 7000,
-          "base_reuse_ms": 25000,
-          "abnormalTime": 15,
-          "abnormalType": "LIFE_FORCE_OTHERS",
-          "power": 16.0,
-          "effects": [
-            {
-              "name": "HealOverTime",
-              "power": [
-                7,
-                7,
-                8,
-                8,
-                8,
-                9,
-                9,
-                10,
-                10,
-                10,
-                11,
-                11,
-                12,
-                12,
-                12,
-                12,
-                13,
-                13,
-                13,
-                14,
-                14,
-                14,
-                14,
-                15,
-                15,
-                15,
-                15,
-                15,
-                16,
-                16,
-                16,
-                16,
-                16
-              ]
-            },
-            {
-              "name": "Heal",
-              "power": [
-                249,
-                259,
-                268,
-                286,
-                297,
-                306,
-                326,
-                335,
-                345,
-                365,
-                375,
-                386,
-                406,
-                416,
-                425,
-                435,
-                444,
-                454,
-                464,
-                473,
-                482,
-                491,
-                501,
-                509,
-                517,
-                526,
-                534,
-                542,
-                549,
-                557,
-                564,
-                570,
-                577
-              ]
-            }
-          ],
-          "category": "Heal",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 3887.8510907999207,
-          "reuse_ms": 13885.182467142573
-        },
-        {
           "id": 1217,
           "name": "Greater Heal",
           "level": 29,
@@ -36850,48 +34426,6 @@
           "summon": null,
           "cast_ms": 1110.8145973714059,
           "reuse_ms": 1666.2218960571088
-        },
-        {
-          "id": 1027,
-          "name": "Group Heal",
-          "level": 15,
-          "operateType": "A1",
-          "targetType": "PARTY",
-          "isMagic": true,
-          "mp": 103.0,
-          "range": null,
-          "base_cast_ms": 7000,
-          "base_reuse_ms": 25000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 241.0,
-          "effects": [
-            {
-              "name": "Heal",
-              "power": [
-                66,
-                76,
-                86,
-                97,
-                108,
-                121,
-                141,
-                148,
-                156,
-                179,
-                188,
-                196,
-                222,
-                231,
-                241
-              ]
-            }
-          ],
-          "category": "Heal",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 3887.8510907999207,
-          "reuse_ms": 13885.182467142573
         },
         {
           "id": 1216,
@@ -43682,31 +41216,6 @@
           "summon": null,
           "cast_ms": 988.2478632478632,
           "reuse_ms": 1976.4957264957263
-        },
-        {
-          "id": 302,
-          "name": "Spoil Festival",
-          "level": 9,
-          "operateType": "A1",
-          "targetType": "AREA",
-          "isMagic": false,
-          "mp": 204.0,
-          "range": 40,
-          "base_cast_ms": 1800,
-          "base_reuse_ms": 10000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": null,
-          "effects": [
-            {
-              "name": "Spoil"
-            }
-          ],
-          "category": "SelfBuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1185.8974358974358,
-          "reuse_ms": 6588.319088319088
         },
         {
           "id": 422,

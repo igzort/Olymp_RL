@@ -50,7 +50,8 @@ ARCHETYPE_PRIO = {
     "MAGE":    [6, 7, 2, 4, 0, 10],      # Acumen, Empower, Magic Barrier, Blessed Soul, Wind Walk, Focus
 }
 
-COLS = [(150.0, 0.0), (-150.0, 0.0)]
+COLS = [(0.0, 0.0)]
+R_COL = 95.0
 DIRS = [(0,0),(0,1),(0.707,0.707),(1,0),(0.707,-0.707),(0,-1),(-0.707,-0.707),(-1,0),(-0.707,0.707)]
 
 TOGGLE_NAMES = ("Arcane Wisdom", "Arcane Power", "Vicious Stance", "Transfer Pain", "Parry Stance", "Fortitude", "Defense Aura", "Guard Stance", "Riposte Stance", "Focus Skill Mastery", "Accuracy", "Soul Guard", "War Frenzy", "Fist Fury", "Polearm Accuracy", "Holy Blade", "Shield Fortress", "Holy Armor", "Dark Weapon")
@@ -131,11 +132,12 @@ class Unit:
             self.skills = [sk for sk in self.skills if str(sk.get("name")) != "Sleep"]
         self.cd = [0.0] * len(self.skills)
         self.auto_cd = 0.0
+        self.auto_cd_max = 1000.0
         self.auto_attacking = False
         self.atk_cd = 0.0
         self.cast = None
         self.target = None
-        self.stun = self.root = self.silence = self.ud = self.gloom = self.slow = self.tp = 0.0
+        self.stun = self.root = self.silence = self.ud = self.gloom = self.slow = self.tp = self.taunt = 0.0
         self.fear = self.anchor = 0.0
         self.mentalRes = 0.0
         self.dash = self.ue = self.zealot = self.frenzy = self.angelic = self.mirage = 0.0
@@ -146,7 +148,10 @@ class Unit:
         self.active_buff_mods = {}   # {skill_name: [(stat, op, val), ...]} for rollback
         self.active_debuffs = {}     # {skill_name: remaining_ms} антиспам повторного каста дебаффа
         self.active_toggles = set()  # активированные тоггл-скиллы
-        self.active_cubics = set()   # уже вызванные в бою кубики (запрет повторного призыва)
+        self.active_cubics = set()
+        self.cubic_states = {}     # {skill_name: {cid, delay_ms, timer_ms, rem_ms, max_count, chance, power, c1, c2, c3, level}}
+        self.active_dots = []      # ???????? DoT ?? ???????: [{name, rem_ms, tick_ms, dmg}]
+        self.cubic_logs = []       # ??? ???????????? ??????? ??? ????-???? ? watch.py   # уже вызванные в бою кубики (запрет повторного призыва)
         self.toggle_mods = {}        # {skill_name: [(stat, op, val), ...]} стат-модификаторы тогглов для отката
         self.toggle_cd = {}          # {skill_name: remaining_ms} антиспам-пауза 3.0 сек на включение/выключение
         self.charges = 0             # заряды для Тира/Глада (потолок 7)
@@ -221,14 +226,18 @@ class Unit:
 def move_vec(x, y, vx, vy, step):
     nx, ny = x + vx * step, y + vy * step
     if nx * nx + ny * ny > (R_A - 24.0) ** 2: return x, y
+    safe_r = R_COL + 10.5
     for cx, cy in COLS:
-        if math.hypot(nx - cx, ny - cy) <= R_COL + 10.0:
+        if math.hypot(nx - cx, ny - cy) <= safe_r:
             rx, ry = x - cx, y - cy
             rl = math.hypot(rx, ry) or 1.0
             tx, ty = -ry / rl, rx / rl
             if tx * vx + ty * vy < 0: tx, ty = -tx, -ty
             sx, sy = x + tx * step, y + ty * step
-            if sx * sx + sy * sy <= (R_A - 24.0) ** 2 and all(math.hypot(sx - ox, sy - oy) > R_COL + 10.0 for ox, oy in COLS):
+            sr = math.hypot(sx - cx, sy - cy) or 1.0
+            sx = cx + (sx - cx) / sr * (safe_r + 0.5)
+            sy = cy + (sy - cy) / sr * (safe_r + 0.5)
+            if sx * sx + sy * sy <= (R_A - 24.0) ** 2:
                 return sx, sy
             return x, y
     return nx, ny
@@ -275,7 +284,7 @@ class OlympArenaEnv(gym.Env):
         self._dmg_a_total = 0.0
         self._dmg_e_total = 0.0
         if self.rng.random() < 0.5:
-            self.pillars = [(-150.0, 0.0, 42.0), (150.0, 0.0, 42.0)]
+            self.pillars = [(0.0, 0.0, 95.0)]
         else:
             self.pillars = self._random_pillars()
         # милишники начинают бой с зажатой автоатакой (F1), как в клиенте L2
@@ -337,6 +346,9 @@ class OlympArenaEnv(gym.Env):
                 is_song_dance = "Song of " in name or "Dance of " in name
                 # --- общие 1x1 запреты (актуальны и в подготовке, и в бою) ---
                 if name in ("Sacrifice", "Relax", "Balance Life", "Recharge", "Mass Recharge") or name.startswith("Mass Summon "):
+                    m[idx] = False
+                    continue
+                if name in ("Aura of Hate", "Aggression"):
                     m[idx] = False
                     continue
                 if name == "Polearm Accuracy" and u.name != "Dreadnought":
@@ -420,10 +432,11 @@ class OlympArenaEnv(gym.Env):
             return m
         m[0] = True
         if u.stun <= 0 and u.root <= 0: m[1:9] = True
-        if u.stun <= 0 and u.auto_cd <= 0 and u.target == "ENEMY" and u.dist(e) <= u.auto_range: m[9] = True
+        if u.stun <= 0 and u.auto_cd <= 0 and u.target == "ENEMY" and u.dist(e) <= u.auto_range and u.los(e): m[9] = True
         if u.stun <= 0:
-            m[TARGET_ACTION_OFFSET + 0] = (u.target != "SELF")
-            m[TARGET_ACTION_OFFSET + 1] = (u.pet_hp > 0 and u.target != "PET")
+            taunted = getattr(u, "taunt", 0.0) > 0
+            m[TARGET_ACTION_OFFSET + 0] = (not taunted) and (u.target != "SELF")
+            m[TARGET_ACTION_OFFSET + 1] = (not taunted) and (u.pet_hp > 0 and u.target != "PET")
             m[TARGET_ACTION_OFFSET + 2] = (u.target != "ENEMY")
         LIMIT_NAMES = ("Frenzy", "Zealot", "Guts", "Angelic Icon")
         BUFF_FLAG_MAP = {
@@ -499,11 +512,14 @@ class OlympArenaEnv(gym.Env):
                     continue
 
                 # Cure Bleeding — только если на кастере есть активное кровотечение
-                if name == "Cure Bleeding" and not any("Bleed" in dn for dn in u.active_debuffs):
+                if name == "Body To Mind" and (u.mp / max(u.max_mp, 1.0) > 0.30 or u.hp / max(u.max_hp, 1.0) < 0.40):
+                    m[10 + i] = False
+                    continue
+                if name in ("Bandage", "Cure Bleeding", "Remove Bleed") and getattr(u, "bleed", 0) <= 0 and not any("Bleed" in dn for dn in u.active_debuffs):
                     m[10 + i] = False
                     continue
                 # Poison Recovery — только если на кастере есть активный яд
-                if name == "Poison Recovery" and not any("Poison" in dn for dn in u.active_debuffs):
+                if name in ("Cure Poison", "Antidote", "Poison Recovery") and getattr(u, "poison", 0) <= 0 and not any("Poison" in dn for dn in u.active_debuffs):
                     m[10 + i] = False
                     continue
                 # Purify / Vitalize — только если на кастере есть яд/кровотечение/якорь/паралич
@@ -965,8 +981,37 @@ class OlympArenaEnv(gym.Env):
                 tgt = u  # dst -> caster, бафф/хил пойдёт в caster.active_buffs
         if name == "Power Shot" and u.cid not in (92, 102, 109):
             return 0.0
+        if name in ("Aura of Hate", "Aggression") and tgt is not None and u.dist(tgt) <= (600.0 if name == "Aggression" else 350.0) and u.los(tgt):
+            tgt.target = "ENEMY"
+            tgt.taunt = 3000.0
+            tgt.active_debuffs["Aggression"] = 3000.0
+        if name in ("Cure Poison", "Antidote", "Poison Recovery", "Purify"):
+            tgt.poison = 0.0
+            if getattr(tgt, "active_dots", None):
+                tgt.active_dots = [d for d in tgt.active_dots if "Poison" not in d.get("name", "")]
+            for dk in [k for k in getattr(tgt, "active_debuffs", {}) if "Poison" in k]:
+                tgt.active_debuffs.pop(dk, None)
         if "Cubic" in name:
-            u.active_cubics.add(name)  # запрет повторного вызова этого кубика в бою
+            u.active_cubics.add(name)
+            cfx = next((fx for fx in (s.get("effects") or []) if isinstance(fx, dict) and fx.get("name") == "SummonCubic"), None)
+            if cfx:
+                clvl = int(s.get("level") or 1)
+                plist = cfx.get("cubicPower") or [1000]
+                cpow = float(plist[min(len(plist) - 1, max(0, clvl - 1))])
+                cdelay = float(cfx.get("cubicDelay") or 10) * 1000.0
+                u.cubic_states[name] = {
+                    "cid": int(cfx.get("cubicId") or 0),
+                    "delay_ms": cdelay,
+                    "timer_ms": 1000.0,
+                    "rem_ms": float(cfx.get("cubicDuration") or 900) * 1000.0,
+                    "max_count": int(cfx.get("cubicMaxCount") or 20),
+                    "chance": float(cfx.get("cubicSkillChance") or 0) / 100.0,
+                    "power": cpow,
+                    "c1": float(cfx.get("cubicSkill1Chance") or 33) / 100.0,
+                    "c2": float(cfx.get("cubicSkill2Chance") or 33) / 100.0,
+                    "c3": float(cfx.get("cubicSkill3Chance") or 33) / 100.0,
+                    "level": clvl,
+                }  # запрет повторного вызова этого кубика в бою
         # --- зарядки Тира/Глада: +1 заряд (потолок 7) ---
         if name in CHARGE_BUILD_SKILLS:
             u.charges = min(7, u.charges + 1)
@@ -1041,7 +1086,7 @@ class OlympArenaEnv(gym.Env):
                 u.pet.active_buff_mods = dict(getattr(u, "active_buff_mods", {}))
         if "TransferPain" in fx_names or name == "Transfer Pain":
             u.tp = 15000.0
-        if "UD" in fx_names: u.ud = 12000.0
+        if "ImmobileBuff" in fx_names or name in ("Ultimate Defense", "Vengeance"): u.ud = float(s.get("abnormalTime") or 30) * 1000.0
         is_servitor_heal = "Servitor" in name and ("Heal" in fx_names or "HealPercent" in fx_names or "RestoreHp" in fx_names or s.get("category") == "Heal")
         if is_servitor_heal and u.pet_hp > 0:
             heal = _resolve_power(s.get("power"))
@@ -1287,6 +1332,7 @@ class OlympArenaEnv(gym.Env):
         return math.hypot(u.x - nx, u.y - ny)
 
     def _step_unit(self, u, act, e):
+        if getattr(u, 'taunt', 0.0) > 0: u.taunt = max(0.0, u.taunt - DT)
         # --- таймер регенерации HP/MP/CP (HP_REGENERATE_PERIOD = 3000 мс) ---
         u.regen_timer += DT
         u._moving = 1 <= act <= 8 and u.root <= 0
@@ -1330,7 +1376,7 @@ class OlympArenaEnv(gym.Env):
                 if s.get("operateType") != "T" and u.cd[i] <= 0:
                     u.cd[i] = s.get("reuse_ms") or 0.0  # КД если цель недостижима / мирж блокировал (у toggl нет навыкового КД)
         elif u.stun <= 0:
-            if 1 <= act <= 8 and u.root <= 0:
+            if 1 <= act <= 8 and u.root <= 0 and u.ud <= 0:
                 vx, vy = DIRS[act]
                 u.facing = math.atan2(vy, vx)
                 dx, dy = e.x - u.x, e.y - u.y
@@ -1348,11 +1394,11 @@ class OlympArenaEnv(gym.Env):
                     u.auto_attacking = True
             elif act == 9:
                 u.auto_attacking = True  # зажата F1 — флаг защёлкивается независимо от дистанции/КД
-                if not (DRAFT_MS <= self.t * DT < PREP_MS) and u.auto_cd <= 0 and u.dist(e) <= u.auto_range:
+                if not (DRAFT_MS <= self.t * DT < PREP_MS) and u.auto_cd <= 0 and u.dist(e) <= u.auto_range and u.los(e):
                     u.facing = math.atan2(e.y - u.y, e.x - u.x)
                     p_atk = u.p_atk
                     ss_boost = 2.0
-                    dmg = (76.0 * (p_atk * ss_boost)) / e.eff_p_def()
+                    dmg = (70.0 * (p_atk * ss_boost)) / e.eff_p_def()
                     if self._calc_hit_miss(u, e):
                         u.last_attacks.append("уворот")  # промах автоатакой (calcHitMiss)
                     else:
@@ -1369,7 +1415,8 @@ class OlympArenaEnv(gym.Env):
                         hp_dmg = self._hit(u, e, dmg)
                         u.damage_dealt += hp_dmg
                     u.last_attacks = u.last_attacks[-4:]
-                    u.auto_cd = 300000.0 / u.atk_spd
+                    u.auto_cd = (1017500.0 if u.auto_range >= 800 else 300000.0) / max(u.atk_spd, 1.0)
+                    u.auto_cd_max = u.auto_cd
             elif 10 <= act < 10 + len(u.skills) and self._ready(u, act - 10):
                 s = u.skills[act - 10]; mp_cost = float(s.get("mp") or 0); u.mp = max(0.0, u.mp - mp_cost); u.mp_spent += mp_cost
                 u.facing = math.atan2(e.y - u.y, e.x - u.x)
@@ -1461,6 +1508,132 @@ class OlympArenaEnv(gym.Env):
             u.active_debuffs[name] = max(0.0, u.active_debuffs[name] - DT)
         for name in [n for n, r in u.active_debuffs.items() if r <= 0]:
             u.active_debuffs.pop(name, None)
+        self._tick_cubics(u, e)
+
+    def _tick_cubics(self, u, e):
+        if not u.alive:
+            return
+        if getattr(u, "active_dots", None):
+            kept_dots = []
+            for dot in u.active_dots:
+                dot["rem_ms"] -= DT
+                dot["tick_ms"] -= DT
+                if dot["tick_ms"] <= 0.0:
+                    dot["tick_ms"] += 3000.0
+                    u.hp = max(0.0, u.hp - dot["dmg"])
+                    if u.hp <= 0.0:
+                        u.alive = False
+                if dot["rem_ms"] > 0.0 and u.alive:
+                    kept_dots.append(dot)
+            u.active_dots = kept_dots
+        if not getattr(u, "cubic_states", None):
+            return
+        for cname, st in list(u.cubic_states.items()):
+            st["rem_ms"] -= DT
+            if st["rem_ms"] <= 0.0 or st["max_count"] <= 0:
+                u.cubic_states.pop(cname, None)
+                u.active_cubics.discard(cname)
+                continue
+            st["timer_ms"] -= DT
+            if st["timer_ms"] > 0.0:
+                continue
+            if self.t * DT < PREP_MS or not u.alive or not e.alive:
+                st["timer_ms"] = 500.0
+                continue
+            cid = st["cid"]
+            short_name = cname.replace("Mass Summon ", "").replace("Summon ", "")
+            if cid == 3:
+                if u.hp >= u.max_hp * 0.65:
+                    st["timer_ms"] = 1000.0
+                    continue
+                st["timer_ms"] = st["delay_ms"]
+                trig = (st["c1"] + st["c2"] + st["c3"]) * 0.65
+                if self.rng.random() < trig:
+                    st["max_count"] -= 1
+                    heal = 350.0 + st["level"] * 75.0
+                    u.hp = min(u.max_hp, u.hp + heal)
+                    u.cubic_logs.append(f"{short_name}: +{int(heal)} HP")
+                    u.cubic_logs = u.cubic_logs[-4:]
+                continue
+            if u.dist(e) > 900.0 or not u.los(e):
+                st["timer_ms"] = 1000.0
+                continue
+            st["timer_ms"] = st["delay_ms"]
+            if self.rng.random() >= st["chance"]:
+                continue
+            if cid == 1:
+                st["max_count"] -= 1
+                dmg = 91.0 * math.sqrt(st["power"]) * 108.0 / max(e.eff_m_def(), 1.0)
+                hp_d = self._hit(u, e, dmg)
+                u.damage_dealt += dmg
+                u.cubic_logs.append(f"{short_name}: -{int(dmg)}")
+            elif cid == 2:
+                st["max_count"] -= 1
+                dmg = 91.0 * math.sqrt(st["power"]) * 108.0 / max(e.eff_m_def(), 1.0)
+                hp_d = self._hit(u, e, dmg)
+                u.damage_dealt += dmg
+                heal = dmg * 0.80
+                u.hp = min(u.max_hp, u.hp + heal)
+                u.cubic_logs.append(f"{short_name}: -{int(dmg)} / +{int(heal)} HP")
+            elif cid == 4:
+                if "Cubic Poison" not in e.active_debuffs:
+                    st["max_count"] -= 1
+                    e.active_debuffs["Cubic Poison"] = 30000.0
+                    e.active_dots.append({"name": "Cubic Poison", "rem_ms": 30000.0, "tick_ms": 3000.0, "dmg": 120.0 + st["level"] * 15.0})
+                    u.cubic_logs.append(f"{short_name}: Poison")
+            elif cid == 5:
+                opts = [
+                    ("Cubic Hex", "p_def", 0.77, "-P.Def"),
+                    ("Cubic Power Break", "p_atk", 0.77, "-P.Atk"),
+                    ("Cubic Wind Shackle", "atk_spd", 0.80, "-Atk.Spd"),
+                ]
+                self.rng.shuffle(opts)
+                for dname, stat, mult, label in opts:
+                    if dname not in e.active_debuffs:
+                        st["max_count"] -= 1
+                        e.active_debuffs[dname] = 30000.0
+                        e.active_buffs[dname] = 30000.0
+                        setattr(e, stat, getattr(e, stat, 1.0) * mult)
+                        e.active_buff_mods[dname] = [(stat, "mul", mult)]
+                        u.cubic_logs.append(f"{short_name}: {label}")
+                        break
+            elif cid == 6:
+                if "Cubic Root" not in e.active_debuffs and e.root <= 0:
+                    st["max_count"] -= 1
+                    e.root = 15000.0
+                    e.active_debuffs["Cubic Root"] = 15000.0
+                    u.cubic_logs.append(f"{short_name}: Root")
+            elif cid == 7:
+                if "Cubic Aqua DoT" not in e.active_debuffs:
+                    st["max_count"] -= 1
+                    e.active_debuffs["Cubic Aqua DoT"] = 30000.0
+                    e.active_dots.append({"name": "Cubic Aqua DoT", "rem_ms": 30000.0, "tick_ms": 3000.0, "dmg": 110.0 + st["level"] * 12.0})
+                    u.cubic_logs.append(f"{short_name}: Aqua DoT")
+            elif cid == 8:
+                if "Cubic Shock" not in e.active_debuffs and e.stun <= 0:
+                    st["max_count"] -= 1
+                    e.stun = 9000.0
+                    e.cast = None
+                    e.active_debuffs["Cubic Shock"] = 9000.0
+                    u.cubic_logs.append(f"{short_name}: Stun")
+            elif cid == 9:
+                st["max_count"] -= 1
+                roll = self.rng.random()
+                if roll < 0.34:
+                    e.target = "ENEMY"
+                    u.cubic_logs.append(f"{short_name}: Aggro")
+                elif roll < 0.67 and e.root <= 0:
+                    e.root = 12000.0
+                    e.active_debuffs["Cubic Hold"] = 12000.0
+                    u.cubic_logs.append(f"{short_name}: Root")
+                elif "Cubic Hex" not in e.active_debuffs:
+                    e.active_debuffs["Cubic Hex"] = 20000.0
+                    e.active_buffs["Cubic Hex"] = 20000.0
+                    e.p_def *= 0.77
+                    e.m_def *= 0.77
+                    e.active_buff_mods["Cubic Hex"] = [("p_def", "mul", 0.77), ("m_def", "mul", 0.77)]
+                    u.cubic_logs.append(f"{short_name}: -Def")
+            u.cubic_logs = u.cubic_logs[-4:]
 
     def _draft_pick(self, u):
         prio = ARCHETYPE_PRIO.get(u.archetype.split("_")[0], ARCHETYPE_PRIO["MAGE"])
@@ -1586,35 +1759,7 @@ class OlympArenaEnv(gym.Env):
         return out
 
     def _random_pillars(self):
-        n = self.rng.randint(2, 4)
-        pillars = []
-        starts = [(self.agent.x, self.agent.y), (self.enemy.x, self.enemy.y)]
-        for _ in range(n * 60):
-            cr = float(self.rng.uniform(30.0, 70.0))
-            max_rc = R_A - cr - 40.0
-            if max_rc <= 30.0:
-                continue
-            rc = self.rng.uniform(30.0, max_rc)
-            ang = self.rng.uniform(0.0, 2.0 * math.pi)
-            cx, cy = rc * math.cos(ang), rc * math.sin(ang)
-            ok = True
-            for sx, sy in starts:
-                if math.hypot(cx - sx, cy - sy) <= cr + 40.0:
-                    ok = False
-                    break
-            if not ok:
-                continue
-            for px, py, pr in pillars:
-                if math.hypot(cx - px, cy - py) <= cr + pr + 20.0:
-                    ok = False
-                    break
-            if ok:
-                pillars.append((cx, cy, cr))
-                if len(pillars) >= n:
-                    break
-        if not pillars:
-            pillars = [(-150.0, 0.0, 42.0), (150.0, 0.0, 42.0)]
-        return pillars
+        return [(0.0, 0.0, 95.0)]
 
     def _get_obs(self, u=None, e=None):
         if u is None or e is None:
@@ -1680,10 +1825,24 @@ class OlympArenaEnv(gym.Env):
         ctrl_effs = {"Stun", "Sleep", "Root", "Fear", "Paralyze", "Confuse", "Mute",
                      "PhysicalMute", "Bluff", "Anchor", "Petrification", "TargetCancel", "Cancel",
                      "Silence", "Slow", "Gloom", "Dispel", "Unsummon"}
+        _all_archs = ['ARCHER_LIGHT', 'DAGGER_LIGHT', 'HEALER_ROBE', 'MAGE_ROBE', 'TANK_HEAVY', 'WARRIOR_HEAVY']
+        _u_arch = str(getattr(u, "archetype", ""))
+        _e_arch = str(getattr(e, "archetype", ""))
+        base += [1.0 if _u_arch == a_nm else 0.0 for a_nm in _all_archs]
+        base += [1.0 if _e_arch == a_nm else 0.0 for a_nm in _all_archs]
+        base += [
+            min(2.0, float(getattr(u, "auto_range", 40.0)) / 900.0),
+            min(3.0, float(getattr(u, "p_atk", 0.0)) / 2000.0),
+            min(3.0, float(getattr(u, "m_atk", 0.0)) / 3000.0),
+            min(3.0, float(u.eff_p_def()) / 2000.0),
+            min(3.0, float(u.eff_m_def()) / 2000.0),
+            min(2.0, float(u.eff_speed()) / 200.0),
+            1.0 if (u.mp / max(u.max_mp, 1.0)) < 0.25 else 0.0,
+        ]
         sk = []
-        for i in range(45):  # паспорт скиллов: 45 слотов × 16 признаков
+        for i in range(45):
             if i >= len(u.skills):
-                sk += [0.0] * 16
+                sk += [0.0] * 19
                 continue
             s = u.skills[i]
             sname = s.get("name") or ""
@@ -1707,6 +1866,11 @@ class OlympArenaEnv(gym.Env):
             mp_cost_ratio = mp / max(u.max_mp, 1.0)
             range_ok = 1.0 if (r is None or dist_ue <= float(r)) and los_ue else 0.0
             power_norm = min(2.0, power / 150.0)
+            tt = s.get("targetType", "")
+            is_hostile = is_nuke or is_debuff or is_control
+            need_pet_tgt = (tt == "SERVITOR") or ("Servitor" in sname)
+            need_self_tgt = (tt in ("ONE", "PARTY_MEMBER")) and (not is_hostile) and (not need_pet_tgt)
+            need_enemy_tgt = (tt in ("ONE", "PARTY_MEMBER")) and is_hostile
             sk += [
                 1.0,            # slot_exists
                 cd_ready,       # cd_ready
@@ -1724,6 +1888,9 @@ class OlympArenaEnv(gym.Env):
                 1.0 if is_toggle else 0.0,         # is_toggle
                 1.0 if is_charge_builder else 0.0, # is_charge_builder
                 1.0 if already_active else 0.0,    # already_active
+                1.0 if need_self_tgt else 0.0,     # need_self_tgt
+                1.0 if need_pet_tgt else 0.0,      # need_pet_tgt
+                1.0 if need_enemy_tgt else 0.0,    # need_enemy_tgt
             ]
         return np.array(base + sk, dtype=np.float32)
 
