@@ -492,31 +492,6 @@
           "reuse_ms": 8447.488584474886
         },
         {
-          "id": 16,
-          "name": "Mortal Blow",
-          "level": 9,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 17.0,
-          "range": 40,
-          "base_cast_ms": 1080,
-          "base_reuse_ms": 11000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 210.0,
-          "effects": [
-            {
-              "name": "FatalBlow"
-            }
-          ],
-          "category": "Blow",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 701.7913593256059,
-          "reuse_ms": 7147.874956094133
-        },
-        {
           "id": 312,
           "name": "Vicious Stance",
           "level": 20,
@@ -1175,6 +1150,31 @@
           "summon": null,
           "cast_ms": null,
           "reuse_ms": null
+        },
+        {
+          "id": 16,
+          "name": "Mortal Blow",
+          "level": 24,
+          "operateType": "A1",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 34.0,
+          "range": 40,
+          "base_cast_ms": 1080,
+          "base_reuse_ms": 11000,
+          "abnormalTime": null,
+          "abnormalType": "",
+          "power": 977.0,
+          "effects": [
+            {
+              "name": "FatalBlow"
+            }
+          ],
+          "category": "Blow",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
         }
       ]
     },
@@ -1648,31 +1648,6 @@
           "summon": null,
           "cast_ms": 701.7913593256059,
           "reuse_ms": 8447.488584474886
-        },
-        {
-          "id": 16,
-          "name": "Mortal Blow",
-          "level": 9,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 17.0,
-          "range": 40,
-          "base_cast_ms": 1080,
-          "base_reuse_ms": 11000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 210.0,
-          "effects": [
-            {
-              "name": "FatalBlow"
-            }
-          ],
-          "category": "Blow",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 701.7913593256059,
-          "reuse_ms": 7147.874956094133
         },
         {
           "id": 116,
@@ -2195,6 +2170,31 @@
           "summon": null,
           "cast_ms": null,
           "reuse_ms": null
+        },
+        {
+          "id": 16,
+          "name": "Mortal Blow",
+          "level": 24,
+          "operateType": "A1",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 34.0,
+          "range": 40,
+          "base_cast_ms": 1080,
+          "base_reuse_ms": 11000,
+          "abnormalTime": null,
+          "abnormalType": "",
+          "power": 977.0,
+          "effects": [
+            {
+              "name": "FatalBlow"
+            }
+          ],
+          "category": "Blow",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
         }
       ]
     },
@@ -2595,31 +2595,6 @@
           "summon": null,
           "cast_ms": 649.9439765785954,
           "reuse_ms": 7823.399718075686
-        },
-        {
-          "id": 16,
-          "name": "Mortal Blow",
-          "level": 9,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 17.0,
-          "range": 40,
-          "base_cast_ms": 1080,
-          "base_reuse_ms": 11000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 210.0,
-          "effects": [
-            {
-              "name": "FatalBlow"
-            }
-          ],
-          "category": "Blow",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 649.9439765785954,
-          "reuse_ms": 6619.799761448657
         },
         {
           "id": 92,
@@ -3287,6 +3262,31 @@
           "summon": null,
           "cast_ms": 500.0,
           "reuse_ms": 2500.0
+        },
+        {
+          "id": 16,
+          "name": "Mortal Blow",
+          "level": 24,
+          "operateType": "A1",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 34.0,
+          "range": 40,
+          "base_cast_ms": 1080,
+          "base_reuse_ms": 11000,
+          "abnormalTime": null,
+          "abnormalType": "",
+          "power": 977.0,
+          "effects": [
+            {
+              "name": "FatalBlow"
+            }
+          ],
+          "category": "Blow",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
         }
       ]
     },
@@ -3692,31 +3692,6 @@
           "summon": null,
           "cast_ms": 649.9439765785954,
           "reuse_ms": 7823.399718075686
-        },
-        {
-          "id": 16,
-          "name": "Mortal Blow",
-          "level": 9,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 17.0,
-          "range": 40,
-          "base_cast_ms": 1080,
-          "base_reuse_ms": 11000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 210.0,
-          "effects": [
-            {
-              "name": "FatalBlow"
-            }
-          ],
-          "category": "Blow",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 649.9439765785954,
-          "reuse_ms": 6619.799761448657
         },
         {
           "id": 92,
@@ -4235,6 +4210,31 @@
           "summon": null,
           "cast_ms": 500.0,
           "reuse_ms": 2500.0
+        },
+        {
+          "id": 16,
+          "name": "Mortal Blow",
+          "level": 24,
+          "operateType": "A1",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 34.0,
+          "range": 40,
+          "base_cast_ms": 1080,
+          "base_reuse_ms": 11000,
+          "abnormalTime": null,
+          "abnormalType": "",
+          "power": 977.0,
+          "effects": [
+            {
+              "name": "FatalBlow"
+            }
+          ],
+          "category": "Blow",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
         }
       ]
     },
@@ -4574,31 +4574,6 @@
           "summon": null,
           "cast_ms": 2252.187513209621,
           "reuse_ms": 17595.214946950164
-        },
-        {
-          "id": 16,
-          "name": "Mortal Blow",
-          "level": 24,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 34.0,
-          "range": 40,
-          "base_cast_ms": 1080,
-          "base_reuse_ms": 11000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 977.0,
-          "effects": [
-            {
-              "name": "FatalBlow"
-            }
-          ],
-          "category": "Blow",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 760.1132857082471,
-          "reuse_ms": 7741.894576658072
         },
         {
           "id": 56,
@@ -5161,6 +5136,31 @@
           "summon": null,
           "cast_ms": null,
           "reuse_ms": null
+        },
+        {
+          "id": 16,
+          "name": "Mortal Blow",
+          "level": 24,
+          "operateType": "A1",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 34.0,
+          "range": 40,
+          "base_cast_ms": 1080,
+          "base_reuse_ms": 11000,
+          "abnormalTime": null,
+          "abnormalType": "",
+          "power": 977.0,
+          "effects": [
+            {
+              "name": "FatalBlow"
+            }
+          ],
+          "category": "Blow",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
         }
       ]
     },
@@ -5169,11 +5169,11 @@
       "name": "Adventurer",
       "archetype": "DAGGER_LIGHT",
       "equipment": {
-        "armor": "HEAVY",
-        "weapon": "Tallum Heavy + Forgotten Blade [Focus] / Heavens Divider",
-        "weaponKind": "SWORD",
+        "armor": "LIGHT",
+        "weapon": "Draconic Light + Angel Slayer [SA: Focus]",
+        "weaponKind": "DAGGER",
         "shield": false,
-        "weaponPAtk": 310
+        "weaponPAtk": 246
       },
       "hpmp78": {
         "level": 78,
@@ -5610,31 +5610,6 @@
           "summon": null,
           "cast_ms": 576.4083991318589,
           "reuse_ms": 39905.19686297485
-        },
-        {
-          "id": 16,
-          "name": "Mortal Blow",
-          "level": 24,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 34.0,
-          "range": 40,
-          "base_cast_ms": 1080,
-          "base_reuse_ms": 11000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 977.0,
-          "effects": [
-            {
-              "name": "FatalBlow"
-            }
-          ],
-          "category": "Blow",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 478.8623623556982,
-          "reuse_ms": 4877.301838808037
         },
         {
           "id": 101,
@@ -15853,31 +15828,6 @@
           "reuse_ms": 7321.899736147757
         },
         {
-          "id": 16,
-          "name": "Mortal Blow",
-          "level": 9,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 17.0,
-          "range": 40,
-          "base_cast_ms": 1080,
-          "base_reuse_ms": 11000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 210.0,
-          "effects": [
-            {
-              "name": "FatalBlow"
-            }
-          ],
-          "category": "Blow",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 608.2809011568905,
-          "reuse_ms": 6195.453622894256
-        },
-        {
           "id": 102,
           "name": "Entangle",
           "level": 16,
@@ -16566,6 +16516,31 @@
           "summon": null,
           "cast_ms": 500.0,
           "reuse_ms": 2500.0
+        },
+        {
+          "id": 16,
+          "name": "Mortal Blow",
+          "level": 24,
+          "operateType": "A1",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 34.0,
+          "range": 40,
+          "base_cast_ms": 1080,
+          "base_reuse_ms": 11000,
+          "abnormalTime": null,
+          "abnormalType": "",
+          "power": 977.0,
+          "effects": [
+            {
+              "name": "FatalBlow"
+            }
+          ],
+          "category": "Blow",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
         }
       ]
     },
@@ -16892,31 +16867,6 @@
           "summon": null,
           "cast_ms": 563.2223509881918,
           "reuse_ms": 6779.5282989319385
-        },
-        {
-          "id": 16,
-          "name": "Mortal Blow",
-          "level": 9,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 17.0,
-          "range": 40,
-          "base_cast_ms": 1080,
-          "base_reuse_ms": 11000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 210.0,
-          "effects": [
-            {
-              "name": "FatalBlow"
-            }
-          ],
-          "category": "Blow",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 563.2223509881918,
-          "reuse_ms": 5736.523945250102
         },
         {
           "id": 102,
@@ -17678,6 +17628,31 @@
           "summon": null,
           "cast_ms": 3508.771929824561,
           "reuse_ms": 5263.157894736842
+        },
+        {
+          "id": 16,
+          "name": "Mortal Blow",
+          "level": 24,
+          "operateType": "A1",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 34.0,
+          "range": 40,
+          "base_cast_ms": 1080,
+          "base_reuse_ms": 11000,
+          "abnormalTime": null,
+          "abnormalType": "",
+          "power": 977.0,
+          "effects": [
+            {
+              "name": "FatalBlow"
+            }
+          ],
+          "category": "Blow",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
         }
       ]
     },
@@ -19278,31 +19253,6 @@
           "reuse_ms": 17294.74821339538
         },
         {
-          "id": 16,
-          "name": "Mortal Blow",
-          "level": 24,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 34.0,
-          "range": 40,
-          "base_cast_ms": 1080,
-          "base_reuse_ms": 11000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 977.0,
-          "effects": [
-            {
-              "name": "FatalBlow"
-            }
-          ],
-          "category": "Blow",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 747.1331228186805,
-          "reuse_ms": 7609.6892138939675
-        },
-        {
           "id": 56,
           "name": "Power Shot",
           "level": 24,
@@ -20068,6 +20018,31 @@
           "summon": null,
           "cast_ms": 691.7899285358152,
           "reuse_ms": 1245221.8713644673
+        },
+        {
+          "id": 16,
+          "name": "Mortal Blow",
+          "level": 24,
+          "operateType": "A1",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 34.0,
+          "range": 40,
+          "base_cast_ms": 1080,
+          "base_reuse_ms": 11000,
+          "abnormalTime": null,
+          "abnormalType": "",
+          "power": 977.0,
+          "effects": [
+            {
+              "name": "FatalBlow"
+            }
+          ],
+          "category": "Blow",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
         }
       ]
     },
@@ -25733,85 +25708,6 @@
           "reuse_ms": 13636.363636363636
         },
         {
-          "id": 223,
-          "name": "Sting",
-          "level": 49,
-          "operateType": "A2",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 83.0,
-          "range": 40,
-          "base_cast_ms": 1080,
-          "base_reuse_ms": 11000,
-          "abnormalTime": 20,
-          "abnormalType": "BLEEDING",
-          "power": 609.0,
-          "effects": [
-            {
-              "name": "PhysicalDamage"
-            },
-            {
-              "name": "DamOverTime",
-              "power": [
-                39,
-                39,
-                39,
-                39,
-                39,
-                39,
-                51,
-                51,
-                51,
-                51,
-                51,
-                51,
-                51,
-                51,
-                66,
-                66,
-                66,
-                66,
-                66,
-                66,
-                66,
-                66,
-                66,
-                66,
-                81,
-                81,
-                81,
-                81,
-                81,
-                81,
-                81,
-                81,
-                81,
-                81,
-                93,
-                93,
-                93,
-                93,
-                93,
-                93,
-                93,
-                93,
-                93,
-                93,
-                102,
-                102,
-                102,
-                102,
-                102
-              ]
-            }
-          ],
-          "category": "PhysicalDamage",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 616.1806531199671,
-          "reuse_ms": 6275.914059555221
-        },
-        {
           "id": 105,
           "name": "Freezing Strike",
           "level": 24,
@@ -25939,31 +25835,6 @@
           "summon": null,
           "cast_ms": 616.1806531199671,
           "reuse_ms": 7416.989343110716
-        },
-        {
-          "id": 16,
-          "name": "Mortal Blow",
-          "level": 9,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 17.0,
-          "range": 40,
-          "base_cast_ms": 1080,
-          "base_reuse_ms": 11000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 210.0,
-          "effects": [
-            {
-              "name": "FatalBlow"
-            }
-          ],
-          "category": "Blow",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 616.1806531199671,
-          "reuse_ms": 6275.914059555221
         },
         {
           "id": 115,
@@ -26510,6 +26381,110 @@
           "summon": null,
           "cast_ms": 500.0,
           "reuse_ms": 2500.0
+        },
+        {
+          "id": 16,
+          "name": "Mortal Blow",
+          "level": 24,
+          "operateType": "A1",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 34.0,
+          "range": 40,
+          "base_cast_ms": 1080,
+          "base_reuse_ms": 11000,
+          "abnormalTime": null,
+          "abnormalType": "",
+          "power": 977.0,
+          "effects": [
+            {
+              "name": "FatalBlow"
+            }
+          ],
+          "category": "Blow",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
+        },
+        {
+          "id": 223,
+          "name": "Sting",
+          "level": 49,
+          "operateType": "A2",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 83.0,
+          "range": 40,
+          "base_cast_ms": 1080,
+          "base_reuse_ms": 11000,
+          "abnormalTime": 20,
+          "abnormalType": "BLEEDING",
+          "power": 609.0,
+          "effects": [
+            {
+              "name": "PhysicalDamage"
+            },
+            {
+              "name": "DamOverTime",
+              "power": [
+                39,
+                39,
+                39,
+                39,
+                39,
+                39,
+                51,
+                51,
+                51,
+                51,
+                51,
+                51,
+                51,
+                51,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                102,
+                102,
+                102,
+                102,
+                102
+              ]
+            }
+          ],
+          "category": "PhysicalDamage",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
         }
       ]
     },
@@ -26746,85 +26721,6 @@
           "reuse_ms": 13636.363636363636
         },
         {
-          "id": 223,
-          "name": "Sting",
-          "level": 49,
-          "operateType": "A2",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 83.0,
-          "range": 40,
-          "base_cast_ms": 1080,
-          "base_reuse_ms": 11000,
-          "abnormalTime": 20,
-          "abnormalType": "BLEEDING",
-          "power": 609.0,
-          "effects": [
-            {
-              "name": "PhysicalDamage"
-            },
-            {
-              "name": "DamOverTime",
-              "power": [
-                39,
-                39,
-                39,
-                39,
-                39,
-                39,
-                51,
-                51,
-                51,
-                51,
-                51,
-                51,
-                51,
-                51,
-                66,
-                66,
-                66,
-                66,
-                66,
-                66,
-                66,
-                66,
-                66,
-                66,
-                81,
-                81,
-                81,
-                81,
-                81,
-                81,
-                81,
-                81,
-                81,
-                81,
-                93,
-                93,
-                93,
-                93,
-                93,
-                93,
-                93,
-                93,
-                93,
-                93,
-                102,
-                102,
-                102,
-                102,
-                102
-              ]
-            }
-          ],
-          "category": "PhysicalDamage",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 665.3346653346654,
-          "reuse_ms": 6776.556776556777
-        },
-        {
           "id": 105,
           "name": "Freezing Strike",
           "level": 24,
@@ -26956,31 +26852,6 @@
           "summon": null,
           "cast_ms": 665.3346653346654,
           "reuse_ms": 8008.658008658009
-        },
-        {
-          "id": 16,
-          "name": "Mortal Blow",
-          "level": 9,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 17.0,
-          "range": 40,
-          "base_cast_ms": 1080,
-          "base_reuse_ms": 11000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 210.0,
-          "effects": [
-            {
-              "name": "FatalBlow"
-            }
-          ],
-          "category": "Blow",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 665.3346653346654,
-          "reuse_ms": 6776.556776556777
         },
         {
           "id": 115,
@@ -27572,6 +27443,110 @@
           "summon": null,
           "cast_ms": 3636.363636363636,
           "reuse_ms": 5454.545454545454
+        },
+        {
+          "id": 16,
+          "name": "Mortal Blow",
+          "level": 24,
+          "operateType": "A1",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 34.0,
+          "range": 40,
+          "base_cast_ms": 1080,
+          "base_reuse_ms": 11000,
+          "abnormalTime": null,
+          "abnormalType": "",
+          "power": 977.0,
+          "effects": [
+            {
+              "name": "FatalBlow"
+            }
+          ],
+          "category": "Blow",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
+        },
+        {
+          "id": 223,
+          "name": "Sting",
+          "level": 49,
+          "operateType": "A2",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 83.0,
+          "range": 40,
+          "base_cast_ms": 1080,
+          "base_reuse_ms": 11000,
+          "abnormalTime": 20,
+          "abnormalType": "BLEEDING",
+          "power": 609.0,
+          "effects": [
+            {
+              "name": "PhysicalDamage"
+            },
+            {
+              "name": "DamOverTime",
+              "power": [
+                39,
+                39,
+                39,
+                39,
+                39,
+                39,
+                51,
+                51,
+                51,
+                51,
+                51,
+                51,
+                51,
+                51,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                102,
+                102,
+                102,
+                102,
+                102
+              ]
+            }
+          ],
+          "category": "PhysicalDamage",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
         }
       ]
     },
@@ -29174,85 +29149,6 @@
           "reuse_ms": 13636.363636363636
         },
         {
-          "id": 223,
-          "name": "Sting",
-          "level": 49,
-          "operateType": "A2",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 83.0,
-          "range": 40,
-          "base_cast_ms": 1080,
-          "base_reuse_ms": 11000,
-          "abnormalTime": 20,
-          "abnormalType": "BLEEDING",
-          "power": 609.0,
-          "effects": [
-            {
-              "name": "PhysicalDamage"
-            },
-            {
-              "name": "DamOverTime",
-              "power": [
-                39,
-                39,
-                39,
-                39,
-                39,
-                39,
-                51,
-                51,
-                51,
-                51,
-                51,
-                51,
-                51,
-                51,
-                66,
-                66,
-                66,
-                66,
-                66,
-                66,
-                66,
-                66,
-                66,
-                66,
-                81,
-                81,
-                81,
-                81,
-                81,
-                81,
-                81,
-                81,
-                81,
-                81,
-                93,
-                93,
-                93,
-                93,
-                93,
-                93,
-                93,
-                93,
-                93,
-                93,
-                102,
-                102,
-                102,
-                102,
-                102
-              ]
-            }
-          ],
-          "category": "PhysicalDamage",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 756.7067140783134,
-          "reuse_ms": 7707.1980137606
-        },
-        {
           "id": 105,
           "name": "Freezing Strike",
           "level": 24,
@@ -29283,31 +29179,6 @@
           "summon": null,
           "cast_ms": 2727.272727272727,
           "reuse_ms": 7272.727272727272
-        },
-        {
-          "id": 16,
-          "name": "Mortal Blow",
-          "level": 24,
-          "operateType": "A1",
-          "targetType": "ONE",
-          "isMagic": false,
-          "mp": 34.0,
-          "range": 40,
-          "base_cast_ms": 1080,
-          "base_reuse_ms": 11000,
-          "abnormalTime": null,
-          "abnormalType": "",
-          "power": 977.0,
-          "effects": [
-            {
-              "name": "FatalBlow"
-            }
-          ],
-          "category": "Blow",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 756.7067140783134,
-          "reuse_ms": 7707.1980137606
         },
         {
           "id": 56,
@@ -29944,6 +29815,110 @@
           "summon": null,
           "cast_ms": 700.6543648873272,
           "reuse_ms": 1261177.856797189
+        },
+        {
+          "id": 16,
+          "name": "Mortal Blow",
+          "level": 24,
+          "operateType": "A1",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 34.0,
+          "range": 40,
+          "base_cast_ms": 1080,
+          "base_reuse_ms": 11000,
+          "abnormalTime": null,
+          "abnormalType": "",
+          "power": 977.0,
+          "effects": [
+            {
+              "name": "FatalBlow"
+            }
+          ],
+          "category": "Blow",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
+        },
+        {
+          "id": 223,
+          "name": "Sting",
+          "level": 49,
+          "operateType": "A2",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 83.0,
+          "range": 40,
+          "base_cast_ms": 1080,
+          "base_reuse_ms": 11000,
+          "abnormalTime": 20,
+          "abnormalType": "BLEEDING",
+          "power": 609.0,
+          "effects": [
+            {
+              "name": "PhysicalDamage"
+            },
+            {
+              "name": "DamOverTime",
+              "power": [
+                39,
+                39,
+                39,
+                39,
+                39,
+                39,
+                51,
+                51,
+                51,
+                51,
+                51,
+                51,
+                51,
+                51,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                102,
+                102,
+                102,
+                102,
+                102
+              ]
+            }
+          ],
+          "category": "PhysicalDamage",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
         }
       ]
     },
@@ -33599,6 +33574,85 @@
           "summon": null,
           "cast_ms": 2221.6291947428117,
           "reuse_ms": 3332.4437921142176
+        },
+        {
+          "id": 223,
+          "name": "Sting",
+          "level": 49,
+          "operateType": "A2",
+          "targetType": "ONE",
+          "isMagic": false,
+          "mp": 83.0,
+          "range": 40,
+          "base_cast_ms": 1080,
+          "base_reuse_ms": 11000,
+          "abnormalTime": 20,
+          "abnormalType": "BLEEDING",
+          "power": 609.0,
+          "effects": [
+            {
+              "name": "PhysicalDamage"
+            },
+            {
+              "name": "DamOverTime",
+              "power": [
+                39,
+                39,
+                39,
+                39,
+                39,
+                39,
+                51,
+                51,
+                51,
+                51,
+                51,
+                51,
+                51,
+                51,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                66,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                81,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                93,
+                102,
+                102,
+                102,
+                102,
+                102
+              ]
+            }
+          ],
+          "category": "PhysicalDamage",
+          "back_only": false,
+          "summon": null,
+          "cast_ms": 515.6202956314786,
+          "reuse_ms": 5251.688196246541
         }
       ]
     },

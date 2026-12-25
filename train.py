@@ -43,7 +43,7 @@ class SelfPlayCB(BaseCallback):
             summary = info.get("fight_summary")
             if summary:
                 self.fight_num += 1
-                if self.fight_num == 1 or self.fight_num % 100 == 0:
+                if self.fight_num == 1 or self.fight_num % 10 == 0:
                     row = [
                         self.fight_num, self.num_timesteps,
                         summary.get("matchup"), summary.get("winner"),

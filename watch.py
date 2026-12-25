@@ -373,6 +373,10 @@ def main():
                 paused = not paused
             if ev.type == pygame.KEYDOWN and ev.key == pygame.K_TAB:
                 speed_mult = 3 if speed_mult == 1 else 1
+            if ev.type == pygame.KEYDOWN and (ev.key == pygame.K_BACKQUOTE or getattr(ev, "unicode", "") in ("?", "?", "`", "~")):
+                RECENT_SKILLS.clear()
+                PREV_STATE.clear()
+                obs, _ = env.reset()
             if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
                 mx, my = ev.pos
                 if btn_pause_rect.collidepoint((mx, my)):

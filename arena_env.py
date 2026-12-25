@@ -351,6 +351,9 @@ class OlympArenaEnv(gym.Env):
                 if name in ("Aura of Hate", "Aggression"):
                     m[idx] = False
                     continue
+                if name in ("Mortal Blow", "Sting") and getattr(u, "auto_range", 200) != 80:
+                    m[idx] = False
+                    continue
                 if name == "Polearm Accuracy" and u.name != "Dreadnought":
                     m[idx] = False
                     continue
@@ -459,6 +462,9 @@ class OlympArenaEnv(gym.Env):
                     m[10 + i] = False
                     continue
                 if (is_toggle or name in TOGGLE_NAMES) and name in u.active_toggles:
+                    m[10 + i] = False
+                    continue
+                if name in ("Mortal Blow", "Sting") and getattr(u, "auto_range", 200) != 80:
                     m[10 + i] = False
                     continue
                 if name in CHARGE_BUILD_SKILLS and u.charges >= 7:
@@ -897,6 +903,9 @@ class OlympArenaEnv(gym.Env):
         skill_lvl_bonus_rate_mod = 1.0 + (self._skill_val(s, "lvlBonusRate", 0.0) / 100.0)
         # targetBaseStat по basicProperty
         bp = str(basic_prop).upper()
+        _s_fxs = {fx.get("name") for fx in (s.get("effects") or []) if isinstance(fx, dict)}
+        if (not bp or bp == "NONE") and ("Stun" in _s_fxs or "Shock" in _s_fxs):
+            bp = "CON"
         target_base_stat = 0.0
         if bp == "STR":
             target_base_stat = float(getattr(tgt, "str", 1))
@@ -913,8 +922,21 @@ class OlympArenaEnv(gym.Env):
         base_mod = (((((magic_level - float(getattr(tgt, "level", 76))) + 3.0) *
                       self._skill_val(s, "lvlBonusRate", 0.0)) + activate_rate) + 30.0) - target_base_stat
         element_mod = 1.0   # calcAttributeBonus — без атрибутов в арене
-        trait_mod = 1.0     # calcGeneralTraitBonus — без трайтов в арене
-        buff_debuff_mod = 1.0  # calcStat(DEBUFF_VULN, 1, ...) — без внешних модов
+        trait_mod = 1.0
+        buff_debuff_mod = 1.0
+        _t_buffs = getattr(tgt, "active_buffs", {}) or {}
+        _t_togs = getattr(tgt, "active_toggles", set()) or set()
+        if "Stun" in _s_fxs or "Shock" in _s_fxs:
+            if "Fortitude" in _t_togs:
+                trait_mod *= 0.70
+            if "Lionheart" in _t_buffs:
+                trait_mod *= 0.60
+        if "Touch of Life" in _t_buffs:
+            buff_debuff_mod *= 0.70
+        if "Angelic Icon" in _t_buffs:
+            buff_debuff_mod *= 0.60
+        if "Zealot" in _t_buffs:
+            buff_debuff_mod *= 0.60
         m_atk_mod = 1.0
         if s.get("isMagic", True):
             m_atk = float(getattr(u, "m_atk", 0))
@@ -981,6 +1003,8 @@ class OlympArenaEnv(gym.Env):
                 tgt = u  # dst -> caster, бафф/хил пойдёт в caster.active_buffs
         if name == "Power Shot" and u.cid not in (92, 102, 109):
             return 0.0
+        if name in ("Shield Slam", "Shield Bash", "Bluff") and tgt is not None:
+            tgt.cast = None
         if name in ("Aura of Hate", "Aggression") and tgt is not None and u.dist(tgt) <= (600.0 if name == "Aggression" else 350.0) and u.los(tgt):
             tgt.target = "ENEMY"
             tgt.taunt = 3000.0
@@ -1196,6 +1220,8 @@ class OlympArenaEnv(gym.Env):
                         continue  # mentalRes блокирует
                 setattr(tgt, attr, dur)
                 tgt.active_debuffs[name] = dur
+                if eff in ("Stun", "Sleep", "Fear", "Anchor", "Paralyze"):
+                    tgt.cast = None
         # временные таймеры селф-баффов/лимитов на кастере
         if "Dash" in fx_names: u.dash = 5000.0
         if "Ultimate Evasion" in fx_names: u.ue = 5000.0
@@ -1333,6 +1359,8 @@ class OlympArenaEnv(gym.Env):
 
     def _step_unit(self, u, act, e):
         if getattr(u, 'taunt', 0.0) > 0: u.taunt = max(0.0, u.taunt - DT)
+        if getattr(u, 'stun', 0.0) > 0 or getattr(u, 'sleep', 0.0) > 0 or getattr(u, 'fear', 0.0) > 0 or getattr(u, 'anchor', 0.0) > 0:
+            u.cast = None
         # --- таймер регенерации HP/MP/CP (HP_REGENERATE_PERIOD = 3000 мс) ---
         u.regen_timer += DT
         u._moving = 1 <= act <= 8 and u.root <= 0
