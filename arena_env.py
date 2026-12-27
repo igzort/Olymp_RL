@@ -1498,7 +1498,7 @@ class OlympArenaEnv(gym.Env):
             u.cast = None
         # --- таймер регенерации HP/MP/CP (HP_REGENERATE_PERIOD = 3000 мс) ---
         u.regen_timer += DT
-        u._moving = 1 <= act <= 8 and u.root <= 0
+        u._moving = 1 <= act <= 8 and u.root <= 0 and getattr(u, "atk_cd", 0.0) <= 0
         if u.regen_timer >= HP_REGENERATE_PERIOD:
             u.regen_timer -= HP_REGENERATE_PERIOD
             hp_r = self._calc_regen(u, "hp")
@@ -1552,7 +1552,7 @@ class OlympArenaEnv(gym.Env):
                 if s.get("operateType") != "T" and u.cd[i] <= 0:
                     u.cd[i] = s.get("reuse_ms") or 0.0  # КД если цель недостижима / мирж блокировал (у toggl нет навыкового КД)
         elif u.stun <= 0 and getattr(u, "sleep", 0.0) <= 0 and getattr(u, "anchor", 0.0) <= 0 and getattr(u, "paralyze", 0.0) <= 0:
-            if 1 <= act <= 8 and u.root <= 0 and u.ud <= 0:
+            if 1 <= act <= 8 and u.root <= 0 and u.ud <= 0 and getattr(u, "atk_cd", 0.0) <= 0:
                 vx, vy = DIRS[act]
                 u.facing = math.atan2(vy, vx)
                 dx, dy = e.x - u.x, e.y - u.y
@@ -1600,6 +1600,7 @@ class OlympArenaEnv(gym.Env):
                     u.last_attacks = u.last_attacks[-4:]
                     u.auto_cd = (1017500.0 if u.auto_range >= 800 else 300000.0) / max(u.atk_spd, 1.0)
                     u.auto_cd_max = u.auto_cd
+                    u.atk_cd = (u.auto_cd * 0.50) if u.auto_range >= 800 else min(250.0, u.auto_cd * 0.30)
             elif 10 <= act < 10 + len(u.skills) and self._ready(u, act - 10):
                 s = u.skills[act - 10]; mp_cost = 10.0 if (s.get("name") == "Augment: Prominence" and u is getattr(self, "enemy", None) and not getattr(self, "use_self_play", False)) else float(s.get("mp") or 0); u.mp = max(0.0, u.mp - mp_cost); u.mp_spent += mp_cost
                 u.facing = math.atan2(e.y - u.y, e.x - u.x)
