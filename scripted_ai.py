@@ -1,7 +1,7 @@
 import math
 from arena_env import DIRS, R_A, DT, PREP_MS, MAX_SK, COLS, TARGET_ACTION_OFFSET
 
-HEAL_CLASSES = ("Cardinal", "Eva's Saint", "Shillien Saint", "Hierophant")
+HEAL_CLASSES = ("Cardinal", "Eva's Saint", "Shilien Saint", "Shillien Saint", "Hierophant")
 SUMMON_CLASSES = ("Arcana Lord", "Elemental Master", "Spectral Master")
 MAGE_CLASSES = ("Archmage", "Soultaker", "Mystic Muse", "Storm Screamer")
 ARCHER_CLASSES = ("Sagittarius", "Moonlight Sentinel", "Ghost Sentinel")
@@ -14,7 +14,7 @@ DAMAGE_CATS = ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain")
 HEAL_SKIP_NAMES = ("Self Heal", "Group Heal")
 TANK_CLASSES = ("Phoenix Knight", "Hell Knight", "Eva's Templar", "Shilien Templar")
 DAGGER_CLASSES = ("Adventurer", "Wind Rider", "Ghost Hunter")
-DARK_ELF_AND_NECRO = ("Soultaker", "Shilien Templar", "Shillien Saint", "Spectral Dancer", "Ghost Hunter", "Ghost Sentinel", "Spectral Master", "Storm Screamer")
+DARK_ELF_AND_NECRO = ("Soultaker", "Shilien Templar", "Shilien Saint", "Shillien Saint", "Spectral Dancer", "Ghost Hunter", "Ghost Sentinel", "Spectral Master", "Storm Screamer")
 STUN_PARALYZE_CLASSES = (
     "Phoenix Knight", "Hell Knight", "Eva's Templar", "Shilien Templar",
     "Sagittarius", "Moonlight Sentinel", "Ghost Sentinel",
@@ -54,6 +54,60 @@ def _bard_prep_allowed(u, e, name):
         if ename in ORC_AND_SORC:
             allowed.add("Song of Flame Guard")
         return name in allowed
+    return True
+
+def _dagger_prep_allowed(u, e, name):
+    if name in ("Vicious Stance", "Focus Skill Mastery"):
+        return True
+    if name in ("Accuracy", "Silent Move", "Chameleon Rest", "Relax", "Stealth", "Unlock", "Veil", "Rapid Shot", "Dash", "Mirage", "Dodge", "Counterattack", "Ultimate Evasion"):
+        return False
+    if u.name == "Wind Rider":
+        if name == "Focus Chance":
+            return True
+        if name in ("Focus Death", "Focus Power"):
+            return False
+    elif u.name in ("Adventurer", "Ghost Hunter"):
+        if name == "Focus Power":
+            return True
+        if name in ("Focus Chance", "Focus Death"):
+            return False
+    return True
+
+def _heal_prep_allowed(u, e, name):
+    ename = getattr(e, "name", "")
+    is_caster = ename in MAGE_CLASSES or ename in HEAL_CLASSES or ename in SUMMON_CLASSES or ename in HYBRID_ORC_CLASSES
+    is_phys = not is_caster
+    if name == "Arcane Wisdom":
+        return True
+    bad = {
+        "Berserker Spirit", "Kiss of Eva", "Repose", "Hold Undead", "Holy Weapon",
+        "Invocation", "Erase", "Recharge", "Cleanse", "Purify", "Cure Poison",
+        "Mystic Immunity", "Celestial Shield", "Balance Life", "Benediction", "Restore Life",
+        "Might", "Greater Might", "Guidance", "Death Whisper", "Focus", "Vampiric Rage",
+        "Spell Turning", "Mass Block Shield", "Mass Block Wind Walk", "Block Shield", "Block Wind Walk",
+    }
+    if name in bad:
+        return False
+    if name == "Shield" and u.name == "Cardinal" and is_phys:
+        return False
+    if name == "Greater Shield" and is_caster:
+        return False
+    if name in ("Divine Protection", "Holy Resistance"):
+        return ename in DARK_ELF_AND_NECRO or ename in ("Phoenix Knight", "Cardinal", "Eva's Saint", "Hierophant", "Archmage", "Elemental Master")
+    if name == "Unholy Resistance":
+        return ename in DARK_ELF_AND_NECRO or ename in ("Spectral Master", "Soultaker", "Hell Knight", "Shilien Templar")
+    if name == "Resist Fire":
+        return ename in ("Archmage", "Dominator", "Doomcryer", "Titan", "Grand Khavatari", "Arcana Lord")
+    if name == "Resist Aqua":
+        return ename in ("Mystic Muse", "Eva's Saint", "Elemental Master")
+    if name == "Resist Wind":
+        return ename in ("Storm Screamer", "Spectral Master")
+    if name == "Resist Shock":
+        return ename in STUN_PARALYZE_CLASSES
+    if name in ("Resist Poison", "Invigor"):
+        return ename in DAGGER_CLASSES or ename in ("Spectral Dancer", "Soultaker", "Duelist")
+    if name == "Arcane Protection":
+        return is_caster
     return True
 
 def _tank_prep_allowed(u, e, name):
@@ -234,214 +288,145 @@ def choose_action(env, u, e):
                 if i in getattr(u, '_prep_used', set()): continue
                 if s.get("targetType") in ("ONE", "PARTY_MEMBER") and not is_heal(s) and can_toggle(s, u):
                     return ret(TARGET_ACTION_OFFSET + 0)
-        if u.name == "Sword Muse":
-            for i, s in enumerate(u.skills):
-                if 10 + i < len(mask) and mask[10 + i] and str(s.get("name", "")) == "Song of Champion":
-                    return ret(10 + i)
         for i, s in enumerate(u.skills):
-            if 10 + i >= len(mask):
-                break
-            name = str(s.get("name", ""))
-            if mask[10 + i] and not is_heal(s) and can_toggle(s, u) and ("Song of " in name or "Dance of " in name) and _bard_prep_allowed(u, e, name):
+            if 10 + i < len(mask) and mask[10 + i] and str(s.get("name", "")) == "Clarity":
                 return ret(10 + i)
         for i, s in enumerate(u.skills):
-            if 10 + i >= len(mask):
-                break
-            if mask[10 + i] and not is_heal(s) and can_toggle(s, u) and (u.name not in TANK_CLASSES or _tank_prep_allowed(u, e, str(s.get("name", "")))) and (u.name not in BARD_CLASSES or _bard_prep_allowed(u, e, str(s.get("name", "")))) and str(s.get("name", "")) not in SAVE_NAMES and (str(s.get("name", "")) not in LIMIT_NAMES or now >= PREP_MS - 3000.0):
+            if 10 + i < len(mask) and mask[10 + i] and str(s.get("name", "")) in ("Prophecy of Water", "Prophecy of Wind", "Prophecy of Fire", "Chant of Victory"):
+                return ret(10 + i)
+        if u.name in DAGGER_CLASSES:
+            for t_nm in ("Vicious Stance", "Focus Skill Mastery"):
+                for i, s in enumerate(u.skills):
+                    if 10 + i < len(mask) and mask[10 + i] and str(s.get("name", "")) == t_nm and t_nm not in getattr(u, "active_toggles", set()):
+                        return ret(10 + i)
+        for i, s in enumerate(u.skills[:MAX_SK]):
+            if i in getattr(u, '_prep_used', set()): continue
+            if mask[10 + i] and not is_heal(s) and can_toggle(s, u) and (u.name not in TANK_CLASSES or _tank_prep_allowed(u, e, str(s.get("name", "")))) and (u.name not in BARD_CLASSES or _bard_prep_allowed(u, e, str(s.get("name", "")))) and (u.name not in HEAL_CLASSES or _heal_prep_allowed(u, e, str(s.get("name", "")))) and (u.name not in DAGGER_CLASSES or _dagger_prep_allowed(u, e, str(s.get("name", "")))) and str(s.get("name", "")) not in SAVE_NAMES and (str(s.get("name", "")) not in LIMIT_NAMES or now >= PREP_MS - 3000.0):
                 return ret(10 + i)
         return ret(0)
-
-    # ---------- Общие сейвы / лимиты / самохил (все роли) ----------
-    if u.hp < u.max_hp * 0.30:
-        for i, s in enumerate(u.skills):
-            if mask[10 + i] and str(s.get("name", "")) == "Touch of Life":
-                return ret(10 + i)
-    if u.hp < u.max_hp * 0.50 and not any(sn in u.active_buffs for sn in SAVE_NAMES) and getattr(u, 'ud', 0) <= 0 and getattr(u, 'ue', 0) <= 0 and getattr(u, 'mirage', 0) <= 0:
-        save_order = ("Vengeance", "Ultimate Evasion", "Dodge", "Counterattack", "Mirage", "Arcane Shield", "Ultimate Defense")
-        for target_sn in save_order:
-            for i, s in enumerate(u.skills):
-                if mask[10 + i] and str(s.get("name", "")) == target_sn:
-                    return ret(10 + i)
-    if u.hp <= u.max_hp * 0.30:
-        for i, s in enumerate(u.skills):
-            if mask[10 + i] and str(s.get("name", "")) in LIMIT_NAMES:
-                return ret(10 + i)
-    heal_thr = 0.70 if u.name in HEAL_CLASSES else (0.65 if u.name == "Phoenix Knight" else 0.45)
-    if u.hp < u.max_hp * heal_thr:
-        if u.target != "SELF" and mask[TARGET_ACTION_OFFSET + 0]:
-            for i, s in enumerate(u.skills[:MAX_SK]):
-                if is_heal(s) and s.get("targetType") in ("ONE", "PARTY_MEMBER") and env._ready(u, i):
-                    return ret(TARGET_ACTION_OFFSET + 0)
-        best_i, best_p = None, -1.0
-        pref_i, pref_p = None, -1.0
-        for i, s in enumerate(u.skills):
-            if not mask[10 + i] or not is_heal(s):
-                continue
-            p = float(s.get("power") or 0)
-            if str(s.get("name", "")) in HEAL_SKIP_NAMES:
-                if p > best_p:
-                    best_p, best_i = p, i
-            elif p > pref_p:
-                pref_p, pref_i = p, i
-        if pref_i is not None:
-            return ret(10 + pref_i)
-        if best_i is not None:
-            return ret(10 + best_i)
 
     if u.target != "ENEMY" and mask[TARGET_ACTION_OFFSET + 2]:
         return ret(TARGET_ACTION_OFFSET + 2)
-    enemy_ctrl = any(getattr(e, k, 0) > 0 for k in ("stun", "sleep", "root", "silence", "fear", "anchor", "paralyze"))
 
-    # ---------- HYBRID_ORC: Dominator / Doomcryer ----------
-    if u.name in HYBRID_ORC_CLASSES:
-        if d <= 120:
-            if not enemy_ctrl:
-                for i in _ctrl_idxs(u, mask):
+    enemy_ctrl = (getattr(e, "stun", 0.0) > 0 or getattr(e, "sleep", 0.0) > 0 or getattr(e, "root", 0.0) > 0 or getattr(e, "fear", 0.0) > 0 or getattr(e, "anchor", 0.0) > 0 or getattr(e, "paralyze", 0.0) > 0)
+
+    if u.name in DAGGER_CLASSES:
+        ename = getattr(e, "name", "")
+        is_phys_opp = ename not in MAGE_CLASSES and ename not in HEAL_CLASSES and ename not in SUMMON_CLASSES and ename not in HYBRID_ORC_CLASSES
+        edebs = getattr(e, "active_debuffs", {})
+
+        _big_hit_recent = (now - getattr(u, "_last_big_hit_t", -99999.0)) <= 2000.0
+        if u.hp < u.max_hp * 0.85 or _big_hit_recent:
+            for sv_nm in ("Mirage", "Dodge", "Counterattack"):
+                for i, s in enumerate(u.skills):
+                    if mask[10 + i] and str(s.get("name", "")) == sv_nm:
+                        return ret(10 + i)
+        if d <= 900.0:
+            for i, s in enumerate(u.skills):
+                if mask[10 + i] and str(s.get("name", "")) == "Ultimate Evasion":
                     return ret(10 + i)
-            for i in _debuff_idxs(u, mask):
-                return ret(10 + i)
-            for _, i in _dmg_idxs(u, mask):
-                return ret(10 + i)
+
+        if not u.los(e):
+            if u.root <= 0:
+                sd = 1 if (u.x * dy - u.y * dx) >= 0 else -1
+                return ret(move_dir(-sd * dy / d + 0.35 * dx / d, sd * dx / d + 0.35 * dy / d))
+            return ret(0)
+
+        in_stealth = "Stealth" in getattr(u, "active_buffs", {})
+        if d > 140.0:
+            if getattr(u, "_chase_start_t", None) is None:
+                u._chase_start_t = now
+            elif not in_stealth and (now - u._chase_start_t) >= 3000.0:
+                for i, s in enumerate(u.skills):
+                    if mask[10 + i] and str(s.get("name", "")) == "Dash":
+                        u._chase_start_t = now
+                        return ret(10 + i)
+        else:
+            u._chase_start_t = None
+
+        if not in_stealth and 140.0 < d <= 750.0:
+            for i, s in enumerate(u.skills):
+                if mask[10 + i] and str(s.get("name", "")) == "Stealth":
+                    return ret(10 + i)
+
+        bx = e.x - 22.0 * math.cos(getattr(e, "facing", 0.0))
+        by = e.y - 22.0 * math.sin(getattr(e, "facing", 0.0))
+        wall_blocked = (math.hypot(bx, by) > 815.0)
+        if wall_blocked:
+            bx, by = e.x, e.y
+        bdx, bdy = bx - u.x, by - u.y
+        bd = math.hypot(bdx, bdy) or 1.0
+
+        if d > 36.0:
+            if not in_stealth and 80.0 < d <= 600.0 and getattr(e, "cast", None) is not None:
+                for turn_nm in ("Switch", "Trick"):
+                    if turn_nm == "Trick" and d > 400.0:
+                        continue
+                    for i, s in enumerate(u.skills):
+                        if mask[10 + i] and str(s.get("name", "")) == turn_nm:
+                            return ret(10 + i)
+            if u.root <= 0:
+                return ret(move_dir(bdx / bd, bdy / bd))
             if mask[9]:
                 return ret(9)
-            if d > 35 and u.root <= 0:
-                return ret(move_dir(dx / d, dy / d))
             return ret(0)
-        if not u.los(e) or d > 550:
-            if u.root <= 0:
-                return ret(move_dir(dx / d, dy / d))
-            return ret(0)
-        if u.name in SUMMON_CLASSES:
-            for _, i in _dmg_idxs(u, mask):
-                return ret(10 + i)
-        if not enemy_ctrl and u.name not in SUMMON_CLASSES:
-            for i in _ctrl_idxs(u, mask):
-                return ret(10 + i)
-        for _, i in _dmg_idxs(u, mask):
-            if u.skills[i].get("name") == "Mana Burn" and e.mp < 50:
-                continue
-            return ret(10 + i)
-        if mask[9]:
-            return ret(9)
-        return ret(0)
 
-    # ---------- MAGE: Archmage / Soultaker / Mystic Muse / Storm Screamer ----------
-    if u.name in MAGE_CLASSES:
-        if not u.los(e) or d > 550:
-            if u.root <= 0:
-                return ret(move_dir(dx / d, dy / d))
-            return ret(0)
-        if d < 220:
-            if u.root > 0:
-                return ret(0)
-            if math.hypot(u.x, u.y) > R_A * 0.80:
-                return ret(move_dir(-dy / d, dx / d) if u.x * dy - u.y * dx >= 0 else move_dir(dy / d, -dx / d))
-            return ret(move_dir(-dx / d, -dy / d))
-        if not enemy_ctrl and d < 350:
-            for i in _ctrl_idxs(u, mask):
-                return ret(10 + i)
-        for _, i in _dmg_idxs(u, mask):
-            return ret(10 + i)
-        return ret(0)
+        ang = abs((math.atan2(u.y - e.y, u.x - e.x) - getattr(e, "facing", 0.0) + math.pi) % (2.0 * math.pi) - math.pi)
+        is_behind = (ang > 2.0 * math.pi / 3.0)
 
-    # ---------- ARCHER: Sagittarius / Moonlight Sentinel / Ghost Sentinel ----------
-    if u.name in ARCHER_CLASSES:
-        if not u.los(e) or d > 820:
-            if u.root <= 0:
-                return ret(move_dir(dx / d, dy / d))
-            return ret(0)
-        if mask[9] and getattr(u, "auto_cd", 0.0) <= 0:
-            return ret(9)
-        if not enemy_ctrl and d < 580:
-            for i in _ctrl_idxs(u, mask):
-                return ret(10 + i)
-        for _, i in _dmg_idxs(u, mask):
-            return ret(10 + i)
-        if d < 650 and u.root <= 0:
-            if math.hypot(u.x, u.y) > R_A * 0.78:
-                sd = 1 if (u.x * dy - u.y * dx) >= 0 else -1
-                return ret(move_dir(-sd * dy / d, sd * dx / d))
-            return ret(move_dir(-dx / d, -dy / d))
-        if mask[9]:
-            return ret(9)
-        return ret(0)
-
-    if u.name in HEAL_CLASSES or u.name in SUMMON_CLASSES:
-        if u.pet_hp <= 0.0:
-            for i, _ in _summons(u, mask):
-                return ret(10 + i)
-        if not u.los(e) or d > 550:
-            if u.root <= 0:
-                return ret(move_dir(dx / d, dy / d))
-            return ret(0)
-        if d < 220:
-            if u.name in HEAL_CLASSES and not enemy_ctrl:
-                pref_ctrl = "Trance" if u.name in ("Cardinal", "Eva's Saint") else "Dryad Root"
-                for i in _ctrl_idxs(u, mask):
-                    if str(u.skills[i].get("name", "")) == pref_ctrl:
+        if in_stealth:
+            if is_behind:
+                for i, s in enumerate(u.skills):
+                    if mask[10 + i] and str(s.get("name", "")) == "Backstab":
                         return ret(10 + i)
-                for i in _ctrl_idxs(u, mask):
+            if u.root <= 0 and bd > 6.0:
+                return ret(move_dir(bdx / bd, bdy / bd))
+            for i, s in enumerate(u.skills):
+                if mask[10 + i] and str(s.get("name", "")) == "Backstab":
                     return ret(10 + i)
-            if u.root > 0:
-                return ret(0)
-            return ret(move_dir(-dx / d, -dy / d))
-        if u.name in SUMMON_CLASSES or u.name in HEAL_CLASSES:
-            for _, i in _dmg_idxs(u, mask):
-                if u.skills[i].get("name") == "Mana Burn" and e.mp < 50:
-                    continue
-                return ret(10 + i)
-        if getattr(e, "sleep", 0) > 0:
             return ret(0)
-        if mask[9]:
-            return ret(9)
-        return ret(0)
 
-    # ---------- MELEE: всё остальное ----------
-    # ---------- TANK: Phoenix Knight / Hell Knight / Eva's Templar / Shilien Templar ----------
-    if u.name in BARD_CLASSES:
-        ename = getattr(e, "name", "")
-        is_silence_target = ename in MAGE_CLASSES or ename in HEAL_CLASSES or ename in SUMMON_CLASSES or ename in HYBRID_ORC_CLASSES or ename in TANK_CLASSES
-        is_phys_enemy = ename not in MAGE_CLASSES and ename not in HEAL_CLASSES and ename not in SUMMON_CLASSES and ename not in HYBRID_ORC_CLASSES
-        edebs = getattr(e, "active_debuffs", {})
-        last_d = getattr(u, "_last_d", d)
-        is_fleeing = (d > last_d + 2.5)
-        if u.name == "Sword Muse" and is_silence_target and getattr(e, "silence", 0.0) <= 0 and d <= 600.0 and u.los(e):
+        if is_behind or enemy_ctrl:
+            for blow_nm in ("Backstab", "Lethal Blow", "Deadly Blow", "Blinding Blow", "Critical Blow", "Mortal Blow"):
+                for i, s in enumerate(u.skills):
+                    if mask[10 + i] and str(s.get("name", "")) == blow_nm:
+                        return ret(10 + i)
+        else:
             for i, s in enumerate(u.skills):
-                if mask[10 + i] and str(s.get("name", "")) == "Song of Silence":
+                if mask[10 + i] and str(s.get("name", "")) == "Bluff":
                     return ret(10 + i)
-        if is_fleeing and not enemy_ctrl and 120.0 < d <= 600.0 and u.los(e):
-            for i, s in enumerate(u.skills):
-                if mask[10 + i] and str(s.get("name", "")) == "Arrest":
-                    return ret(10 + i)
-        if d > 38.0:
-            if u.root <= 0 and getattr(u, "ud", 0) <= 0:
-                return ret(move_dir(dx / d, dy / d))
-            if mask[9] and getattr(u, "auto_cd", 0.0) <= 0:
+            if getattr(e, "cast", None) is not None:
+                for turn_nm in ("Switch", "Trick"):
+                    for i, s in enumerate(u.skills):
+                        if mask[10 + i] and str(s.get("name", "")) == turn_nm:
+                            return ret(10 + i)
+            for blow_nm in ("Blinding Blow", "Lethal Blow", "Deadly Blow", "Critical Blow"):
+                for i, s in enumerate(u.skills):
+                    if mask[10 + i] and str(s.get("name", "")) == blow_nm:
+                        return ret(10 + i)
+            if mask[9]:
                 return ret(9)
-            for rng_nm in ("Drain Health", "Freezing Strike"):
-                for i, s in enumerate(u.skills):
-                    if mask[10 + i] and str(s.get("name", "")) == rng_nm:
-                        return ret(10 + i)
-            return ret(0)
-        if mask[9] and getattr(u, "auto_cd", 0.0) <= 0:
-            return ret(9)
-        if u.name == "Spectral Dancer":
-            if "Hex" not in edebs and (now - getattr(u, "_last_hex_t", -9999.0)) >= 4000.0:
-                for i, s in enumerate(u.skills):
-                    if mask[10 + i] and str(s.get("name", "")) == "Hex":
-                        u._last_hex_t = now
-                        return ret(10 + i)
-            if is_phys_enemy and "Power Break" not in edebs and (now - getattr(u, "_last_pb_t", -9999.0)) >= 4000.0:
-                for i, s in enumerate(u.skills):
-                    if mask[10 + i] and str(s.get("name", "")) == "Power Break":
-                        u._last_pb_t = now
-                        return ret(10 + i)
-        for atk_nm in ("Demonic Blade Dance", "Poison Blade Dance", "Psycho Symphony", "Sword Symphony", "Deadly Strike", "Power Strike"):
-            for i, s in enumerate(u.skills):
-                if mask[10 + i] and str(s.get("name", "")) == atk_nm:
-                    return ret(10 + i)
+            if not wall_blocked and u.root <= 0 and bd > 14.0:
+                return ret(move_dir(bdx / bd, bdy / bd))
+
         if mask[9]:
             return ret(9)
+
+        if "Hex" not in edebs and (now - getattr(u, "_last_hex_t", -99999.0)) >= 6000.0:
+            for i, s in enumerate(u.skills):
+                if mask[10 + i] and str(s.get("name", "")) == "Hex":
+                    u._last_hex_t = now
+                    return ret(10 + i)
+        if is_phys_opp and "Sand Bomb" not in edebs and (now - getattr(u, "_last_sb_t", -99999.0)) >= 15000.0:
+            for i, s in enumerate(u.skills):
+                if mask[10 + i] and str(s.get("name", "")) == "Sand Bomb":
+                    u._last_sb_t = now
+                    return ret(10 + i)
+        if is_phys_opp and "Power Break" not in edebs and (now - getattr(u, "_last_pb_t", -99999.0)) >= 15000.0:
+            for i, s in enumerate(u.skills):
+                if mask[10 + i] and str(s.get("name", "")) == "Power Break":
+                    u._last_pb_t = now
+                    return ret(10 + i)
         return ret(0)
 
     if u.name in TANK_CLASSES:

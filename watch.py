@@ -351,6 +351,30 @@ def main():
     except Exception as e:
         print(f"Не удалось загрузить {args.model} ({e}); использую случайные валидные действия.")
 
+    from arena_env import OLY_CLASSES
+    class_choices = [None] + sorted(c["name"] for c in OLY_CLASSES.values())
+    sel_a = None
+    sel_e = None
+    open_menu = None
+    btn_sel_a_rect = pygame.Rect(280, 36, 215, 24)
+    btn_pause_rect = pygame.Rect(505, 36, 145, 24)
+    btn_speed_rect = pygame.Rect(658, 36, 185, 24)
+    btn_start_rect = pygame.Rect(851, 36, 85, 24)
+    btn_sel_e_rect = pygame.Rect(W - 280 - 215, 36, 215, 24)
+
+    def restart_match(unpause=False):
+        nonlocal obs, paused, term, trunc, info
+        env.fixed_a = sel_a
+        env.fixed_e = sel_e
+        RECENT_SKILLS.clear()
+        PREV_STATE.clear()
+        obs, _ = env.reset()
+        term = False
+        trunc = False
+        info = {"winner": None}
+        if unpause:
+            paused = False
+
     obs, _ = env.reset()
     clock = pygame.time.Clock()
     hover_sink = []
@@ -379,10 +403,39 @@ def main():
                 obs, _ = env.reset()
             if ev.type == pygame.MOUSEBUTTONDOWN and ev.button == 1:
                 mx, my = ev.pos
-                if btn_pause_rect.collidepoint((mx, my)):
-                    paused = not paused
-                elif btn_speed_rect.collidepoint((mx, my)):
-                    speed_mult = 3 if speed_mult == 1 else 1
+                handled_menu = False
+                if open_menu in ("a", "e"):
+                    menu_x = 280 if open_menu == "a" else (W - 280 - 380)
+                    menu_y = 64
+                    col_w, row_h = 188, 22
+                    for idx_c, cname in enumerate(class_choices):
+                        col = idx_c % 2
+                        row = idx_c // 2
+                        r_item = pygame.Rect(menu_x + col * col_w, menu_y + row * row_h, col_w - 2, row_h - 1)
+                        if r_item.collidepoint((mx, my)):
+                            if open_menu == "a":
+                                sel_a = cname
+                            else:
+                                sel_e = cname
+                            open_menu = None
+                            restart_match(unpause=False)
+                            handled_menu = True
+                            break
+                    if not handled_menu and not btn_sel_a_rect.collidepoint((mx, my)) and not btn_sel_e_rect.collidepoint((mx, my)):
+                        open_menu = None
+                        handled_menu = True
+                if not handled_menu:
+                    if btn_sel_a_rect.collidepoint((mx, my)):
+                        open_menu = None if open_menu == "a" else "a"
+                    elif btn_sel_e_rect.collidepoint((mx, my)):
+                        open_menu = None if open_menu == "e" else "e"
+                    elif btn_start_rect.collidepoint((mx, my)):
+                        open_menu = None
+                        restart_match(unpause=True)
+                    elif btn_pause_rect.collidepoint((mx, my)):
+                        paused = not paused
+                    elif btn_speed_rect.collidepoint((mx, my)):
+                        speed_mult = 3 if speed_mult == 1 else 1
 
         masks = env.action_masks()
         if model is not None:
@@ -486,7 +539,7 @@ def main():
                 i, end = u.cast
                 p = 1.0 - max(0.0, end - env.t * 100.0) / max((u.skills[i].get("cast_ms") or 100), 1)
                 pygame.draw.circle(screen, (240, 220, 90), (sx, sy), int(18 * p), 2)
-            fx = [k for k in ("ud","gloom","slow","stun","root","silence","tp") if getattr(u, k) > 0]
+            fx = [("Snipe" if (k == "ud" and "Snipe" in getattr(u, "active_buffs", {})) else k) for k in ("ud","gloom","slow","stun","root","silence","tp") if getattr(u, k) > 0]
             nm = font.render(f"{u.name} {' '.join(fx)}", True, (235, 235, 235))
             screen.blit(nm, (sx - nm.get_width() // 2, sy - 52))
             hp_t = small.render(f"HP {u.hp:.0f}/{u.max_hp:.0f}", True, (200, 200, 200))
@@ -498,18 +551,32 @@ def main():
 
         # --- верхняя панель: кнопки паузы и скорости ---
         mx, my = pygame.mouse.get_pos()
-        btn_pause_rect = pygame.Rect(510, 36, 145, 24)
-        btn_speed_rect = pygame.Rect(665, 36, 195, 24)
+        btn_sel_e_rect.x = W - 280 - 215
+        lbl_a = f"RL: {sel_a or 'ALL (Random)'}"
+        pygame.draw.rect(screen, (45, 85, 70) if not btn_sel_a_rect.collidepoint(mx, my) else (65, 120, 95), btn_sel_a_rect)
+        pygame.draw.rect(screen, (110, 220, 160), btn_sel_a_rect, 2)
+        screen.blit(small.render(lbl_a, True, (235, 250, 240)), (btn_sel_a_rect.x + 6, btn_sel_a_rect.y + 4))
+
         pause_label = "Пауза" if not paused else "Плэй"
         pygame.draw.rect(screen, (70, 70, 90) if not btn_pause_rect.collidepoint(mx, my) else (110, 110, 140), btn_pause_rect)
         pygame.draw.rect(screen, (200, 200, 220), btn_pause_rect, 2)
         t_pause = font.render(f"[{pause_label}] (Space)", True, (235, 235, 235))
         screen.blit(t_pause, (btn_pause_rect.x + 6, btn_pause_rect.y + 3))
+
         speed_label = f"x{speed_mult}"
         pygame.draw.rect(screen, (70, 70, 90) if not btn_speed_rect.collidepoint(mx, my) else (110, 110, 140), btn_speed_rect)
         pygame.draw.rect(screen, (200, 200, 220), btn_speed_rect, 2)
         t_speed = font.render(f"[Скорость: {speed_label}] (Tab)", True, (235, 235, 235))
         screen.blit(t_speed, (btn_speed_rect.x + 6, btn_speed_rect.y + 3))
+
+        pygame.draw.rect(screen, (50, 110, 60) if not btn_start_rect.collidepoint(mx, my) else (75, 155, 85), btn_start_rect)
+        pygame.draw.rect(screen, (150, 240, 160), btn_start_rect, 2)
+        screen.blit(font.render("[Старт]", True, (240, 255, 240)), (btn_start_rect.x + 12, btn_start_rect.y + 3))
+
+        lbl_e = f"BOT: {sel_e or 'ALL (Random)'}"
+        pygame.draw.rect(screen, (95, 50, 55) if not btn_sel_e_rect.collidepoint(mx, my) else (135, 70, 75), btn_sel_e_rect)
+        pygame.draw.rect(screen, (230, 110, 110), btn_sel_e_rect, 2)
+        screen.blit(small.render(lbl_e, True, (250, 235, 235)), (btn_sel_e_rect.x + 6, btn_sel_e_rect.y + 4))
 
         # таймер отдельно — правее, чтобы не обрезалось левой панелью
         screen.blit(font.render(timer_text, True, (235, 235, 235)), (520, 10))
@@ -523,6 +590,25 @@ def main():
         if hover_sink:
             sx, sy, nm, secs = hover_sink[0]
             draw_tooltip(sx, sy, nm, secs)
+
+        if open_menu in ("a", "e"):
+            menu_x = 280 if open_menu == "a" else (W - 280 - 380)
+            menu_y = 64
+            col_w, row_h = 188, 22
+            rows_cnt = (len(class_choices) + 1) // 2
+            bg_rect = pygame.Rect(menu_x - 4, menu_y - 4, col_w * 2 + 6, rows_cnt * row_h + 6)
+            pygame.draw.rect(screen, (28, 30, 38), bg_rect)
+            pygame.draw.rect(screen, (180, 190, 210), bg_rect, 2)
+            cur_sel = sel_a if open_menu == "a" else sel_e
+            for idx_c, cname in enumerate(class_choices):
+                col = idx_c % 2
+                row = idx_c // 2
+                r_item = pygame.Rect(menu_x + col * col_w, menu_y + row * row_h, col_w - 2, row_h - 1)
+                is_cur = (cname == cur_sel)
+                is_hov = r_item.collidepoint((mx, my))
+                c_bg = (65, 115, 85) if is_cur else ((75, 82, 100) if is_hov else (42, 45, 56))
+                pygame.draw.rect(screen, c_bg, r_item)
+                screen.blit(small.render(cname or "ALL (Random)", True, (240, 240, 245)), (r_item.x + 6, r_item.y + 3))
 
         pygame.display.flip()
         clock.tick(10 * speed_mult)
