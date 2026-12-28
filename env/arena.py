@@ -614,7 +614,7 @@ class OlympArenaEnv(gym.Env):
                     u.auto_cd = (1017500.0 if u.auto_range >= 800 else 500000.0) / max(u.atk_spd, 1.0)
                     u.auto_cd_max = u.auto_cd
                     u.atk_cd = (u.auto_cd * 0.50) if u.auto_range >= 800 else min(250.0, u.auto_cd * 0.30)
-            elif 10 <= act < 10 + len(u.skills) and self._ready(u, act - 10):
+            elif 10 <= act < 10 + len(u.skills) and getattr(u, "atk_cd", 0.0) <= 0 and self._ready(u, act - 10):
                 s = u.skills[act - 10]; mp_cost = 10.0 if (s.get("name") == "Augment: Prominence" and u is getattr(self, "enemy", None) and not getattr(self, "use_self_play", False)) else float(s.get("mp") or 0); u.mp = max(0.0, u.mp - mp_cost); u.mp_spent += mp_cost
                 u.facing = math.atan2(e.y - u.y, e.x - u.x)
                 if s.get("operateType") == "T":
@@ -622,7 +622,17 @@ class OlympArenaEnv(gym.Env):
                 elif s.get("cast_ms") is None or s.get("cast_ms", 0) <= 0:
                     ticks = 1
                 else:
-                    ticks = max(1, round(s["cast_ms"] / 100.0))
+                    _tot_ms = float(s["cast_ms"])
+                    _fx_c = {fx.get("name") for fx in (s.get("effects") or []) if isinstance(fx, dict)}
+                    _phys_anim = (not s.get("isMagic", True)) and (
+                        s.get("category") in ("PhysicalDamage", "Blow", "HpDrain")
+                        or bool(_fx_c & {"PhysicalDamage", "FatalBlow", "Stun", "Bluff", "PhysicalMute", "Disarm"})
+                    )
+                    if _phys_anim:
+                        _cool_ms = float(s.get("cool_ms") or s.get("coolTime") or 650.0) * (float(getattr(u, "base_atk_spd", 500.0)) / max(float(getattr(u, "atk_spd", 500.0)), 100.0))
+                        _tot_ms += max(200.0, _cool_ms)
+                    ticks = max(1, round(_tot_ms / 100.0))
+                u.cast_dur_ms = max(100.0, ticks * 100.0)
                 u.cast = (act - 10, self.t * DT + ticks * 100.0)
                 if self.t * DT < PREP_MS:
                     u._prep_used.add(act - 10)

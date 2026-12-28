@@ -106,8 +106,9 @@ class Unit:
         self.dex = float(st.get("DEX", 1))
         self.str = float(st.get("STR", 1))
         self.men = float(st.get("MEN", 1))
-        self.accuracy = float(st.get("ACCURACY", 0))
-        self.evasion = float(st.get("EVASION", 0))
+        _dex_acc_evas = math.sqrt(max(self.dex, 1.0)) * 6.0 + 80.0
+        self.accuracy = _dex_acc_evas + float(st.get("ACCCOMBAT", st.get("ACCURACY", 0)))
+        self.evasion = _dex_acc_evas + float(st.get("REVAS", st.get("EVASION", 0)))
         self.crit_rate = float(st.get("CRITRATE", st.get("crit_rate", 4.0))) * 10.0
         if wk in ("SWORD", "DAGGER", "BOW", "FIST"):
             self.crit_rate += 84.0

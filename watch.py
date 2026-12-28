@@ -3,7 +3,8 @@ import torch
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 import pygame
-from arena_env import OlympArenaEnv, COLS, R_COL, R_A, ARENA_W, ARENA_H
+from arena_env import OlympArenaEnv, OLY_CLASSES, COLS, R_COL, R_A, ARENA_W, ARENA_H
+from env.formulas import _calc_regen
 from sb3_contrib import MaskablePPO
 
 pygame.init()
@@ -89,6 +90,67 @@ def _skill_name(u, i):
     if 0 <= i < len(skills):
         return skills[i].get("name", f"SK{i}")
     return f"SK{i}"
+
+def draw_stats_drawer(rect, u, border_col):
+    bg = pygame.Surface((rect.w, rect.h), pygame.SRCALPHA)
+    bg.fill((22, 26, 34, 244))
+    screen.blit(bg, (rect.x, rect.y))
+    pygame.draw.rect(screen, border_col, rect, 2)
+
+    title = f"{u.name} [{u.archetype}]  Lvl {getattr(u, 'level', 80)}"
+    screen.blit(font.render(title, True, border_col), (rect.x + 10, rect.y + 7))
+    pygame.draw.line(screen, (60, 68, 84), (rect.x + 8, rect.y + 28), (rect.right - 8, rect.y + 28), 1)
+
+    st_raw = OLY_CLASSES.get(str(getattr(u, "cid", "")), {}).get("unbuffed_stats", {})
+    s_str = int(getattr(u, "str", st_raw.get("STR", 0)))
+    s_dex = int(getattr(u, "dex", st_raw.get("DEX", 0)))
+    s_con = int(st_raw.get("CON", 0))
+    s_int = int(st_raw.get("INT", 0))
+    s_wit = int(getattr(u, "wit", st_raw.get("WIT", 0)))
+    s_men = int(getattr(u, "men", st_raw.get("MEN", 0)))
+
+    sh_rate = int(getattr(u, "shield_rate", 0)) if getattr(u, "has_shield", False) else 0
+    sh_def = int(getattr(u, "shield_def", 0)) if getattr(u, "has_shield", False) else 0
+
+    left_rows = [
+        ("P.Atk", f"{u.p_atk:.0f}"),
+        ("M.Atk", f"{u.m_atk:.0f}"),
+        ("P.Def", f"{u.eff_p_def():.0f}"),
+        ("M.Def", f"{u.eff_m_def():.0f}"),
+        ("Atk.Spd", f"{u.atk_spd:.0f}"),
+        ("Cast.Spd", f"{u.m_atk_spd:.0f}"),
+        ("Speed", f"{u.eff_speed():.0f}"),
+        ("Range", f"{u.auto_range:.0f}"),
+        ("Crit.Rate", f"{getattr(u, 'crit_rate', 0.0):.0f}"),
+    ]
+    right_rows = [
+        ("M.Crit", f"{getattr(u, 'mcrit_rate', 0.0):.0f}"),
+        ("Accuracy", f"{getattr(u, 'accuracy', 0.0):.0f}"),
+        ("Evasion", f"{getattr(u, 'evasion', 0.0):.0f}"),
+        ("Shld.Rate", f"{sh_rate}%" if sh_rate > 0 else "-"),
+        ("Shld.Def", f"{sh_def}" if sh_def > 0 else "-"),
+        ("Mental Res", f"{getattr(u, 'mentalRes', 0.0):.0f}%"),
+        ("STR/DEX/CON", f"{s_str}/{s_dex}/{s_con}"),
+        ("INT/WIT/MEN", f"{s_int}/{s_wit}/{s_men}"),
+        ("Regen H/M/C", f"{_calc_regen(None, u, 'HP'):.1f}/{_calc_regen(None, u, 'MP'):.1f}/{_calc_regen(None, u, 'CP'):.1f}"),
+    ]
+
+    col_w = (rect.w - 24) // 2
+    for idx, (k, v) in enumerate(left_rows):
+        ry = rect.y + 34 + idx * 21
+        screen.blit(small.render(f"{k}:", True, (165, 175, 195)), (rect.x + 10, ry))
+        vt = small.render(v, True, (240, 244, 250))
+        screen.blit(vt, (rect.x + 10 + col_w - 8 - vt.get_width(), ry))
+
+    rx0 = rect.x + 14 + col_w
+    pygame.draw.line(screen, (50, 56, 70), (rx0 - 6, rect.y + 32), (rx0 - 6, rect.bottom - 8), 1)
+    for idx, (k, v) in enumerate(right_rows):
+        ry = rect.y + 34 + idx * 21
+        screen.blit(small.render(f"{k}:", True, (165, 175, 195)), (rx0, ry))
+        vt = small.render(v, True, (240, 244, 250))
+        screen.blit(vt, (rect.right - 10 - vt.get_width(), ry))
+
+
 def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env=None):
     """Боковая информационная панель для одного бойца."""
     pw = 270
@@ -263,7 +325,7 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
     if cast:
         i, end = cast
         cname = _skill_name(u, i)
-        cast_ms = skills[i].get("cast_ms", 1) if 0 <= i < len(skills) else 1
+        cast_ms = getattr(u, "cast_dur_ms", 0) or (skills[i].get("cast_ms", 1) if 0 <= i < len(skills) else 1)
         p = 1.0 - max(0.0, end - t_ms) / max(cast_ms or 100, 1)
         p = max(0.0, min(1.0, p))
         text(f"Каст: {cname}", yy, small, (240, 220, 90)); yy += 15
@@ -361,6 +423,12 @@ def main():
     btn_speed_rect = pygame.Rect(658, 36, 185, 24)
     btn_start_rect = pygame.Rect(851, 36, 85, 24)
     btn_sel_e_rect = pygame.Rect(W - 280 - 215, 36, 215, 24)
+    show_stats_a = False
+    show_stats_e = False
+    btn_stats_a_rect = pygame.Rect(198, 28, 66, 20)
+    btn_stats_e_rect = pygame.Rect(W - 264, 28, 66, 20)
+    drawer_a_rect = pygame.Rect(272, 6, 386, 232)
+    drawer_e_rect = pygame.Rect(662, 6, 386, 232)
 
     def restart_match(unpause=False):
         nonlocal obs, paused, term, trunc, info
@@ -423,6 +491,15 @@ def main():
                             break
                     if not handled_menu and not btn_sel_a_rect.collidepoint((mx, my)) and not btn_sel_e_rect.collidepoint((mx, my)):
                         open_menu = None
+                        handled_menu = True
+                if not handled_menu:
+                    if btn_stats_a_rect.collidepoint((mx, my)):
+                        show_stats_a = not show_stats_a
+                        handled_menu = True
+                    elif btn_stats_e_rect.collidepoint((mx, my)):
+                        show_stats_e = not show_stats_e
+                        handled_menu = True
+                    elif (show_stats_a and drawer_a_rect.collidepoint((mx, my))) or (show_stats_e and drawer_e_rect.collidepoint((mx, my))):
                         handled_menu = True
                 if not handled_menu:
                     if btn_sel_a_rect.collidepoint((mx, my)):
@@ -537,7 +614,7 @@ def main():
                 bar(sx, sy + 24, u.pet_hp / max(1.0, u.pet_max_hp), (160, 100, 255), w=40, h=4)
             if u.cast:
                 i, end = u.cast
-                p = 1.0 - max(0.0, end - env.t * 100.0) / max((u.skills[i].get("cast_ms") or 100), 1)
+                p = 1.0 - max(0.0, end - env.t * 100.0) / max((getattr(u, "cast_dur_ms", 0) or u.skills[i].get("cast_ms") or 100), 1)
                 pygame.draw.circle(screen, (240, 220, 90), (sx, sy), int(18 * p), 2)
             fx = [("Snipe" if (k == "ud" and "Snipe" in getattr(u, "active_buffs", {})) else k) for k in ("ud","gloom","slow","stun","root","silence","tp") if getattr(u, k) > 0]
             nm = font.render(f"{u.name} {' '.join(fx)}", True, (235, 235, 235))
@@ -587,6 +664,18 @@ def main():
         hover_sink.clear()
         draw_panel(0, env.agent, env.enemy, (70, 210, 130), agent_wins, timer_left, t_ms, hover_sink, env)
         draw_panel(W - 270, env.enemy, env.agent, (220, 70, 70), enemy_wins, timer_left, t_ms, hover_sink, env)
+        btn_stats_e_rect.x = W - 264
+        btn_stats_e_rect.y = 28
+        pygame.draw.rect(screen, (45, 85, 70) if not btn_stats_a_rect.collidepoint(mx, my) else (65, 120, 95), btn_stats_a_rect)
+        pygame.draw.rect(screen, (110, 220, 160), btn_stats_a_rect, 1)
+        screen.blit(small.render('Stats <' if show_stats_a else 'Stats >', True, (235, 250, 240)), (btn_stats_a_rect.x + 5, btn_stats_a_rect.y + 2))
+        pygame.draw.rect(screen, (95, 50, 55) if not btn_stats_e_rect.collidepoint(mx, my) else (135, 70, 75), btn_stats_e_rect)
+        pygame.draw.rect(screen, (230, 110, 110), btn_stats_e_rect, 1)
+        screen.blit(small.render('> Stats' if show_stats_e else '< Stats', True, (250, 235, 235)), (btn_stats_e_rect.x + 5, btn_stats_e_rect.y + 2))
+        if show_stats_a:
+            draw_stats_drawer(drawer_a_rect, env.agent, (70, 210, 130))
+        if show_stats_e:
+            draw_stats_drawer(drawer_e_rect, env.enemy, (220, 70, 70))
         if hover_sink:
             sx, sy, nm, secs = hover_sink[0]
             draw_tooltip(sx, sy, nm, secs)

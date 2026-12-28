@@ -509,8 +509,18 @@ def _apply_buffs(env, u):
         if bname and bname not in u.active_buffs:
             u.active_buffs[bname] = float(buff.get("abnormalTime", 0) or 0) * 1000.0
             mods = []
+            _BUFF_STAT_MAP = {
+                "pAtk": "p_atk", "mAtk": "m_atk", "pDef": "p_def", "mDef": "m_def",
+                "runSpd": "speed", "pAtkSpd": "atk_spd", "mAtkSpd": "m_atk_spd",
+                "maxHp": "max_hp", "maxMp": "max_mp", "maxCp": "max_cp",
+                "rCrit": "crit_rate", "mCritRate": "mcrit_rate",
+                "accCombat": "accuracy", "rEvas": "evasion",
+                "rShld": "shield_rate", "sDef": "shield_def",
+            }
             for eff in buff.get("effects", []):
-                stat = eff.get("stat"); op = eff.get("op"); val = float(eff.get("value", 0.0))
+                raw_stat = eff.get("stat")
+                stat = _BUFF_STAT_MAP.get(raw_stat, raw_stat)
+                op = eff.get("op"); val = float(eff.get("value", 0.0))
                 if not stat or not op or val == 0:
                     continue
                 if op == "add":
