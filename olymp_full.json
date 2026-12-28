@@ -17518,45 +17518,6 @@
           "reuse_ms": 2732.957996159086
         },
         {
-          "id": 1430,
-          "name": "Invocation",
-          "level": 5,
-          "operateType": "A2",
-          "targetType": "SELF",
-          "isMagic": true,
-          "mp": 34.0,
-          "range": null,
-          "base_cast_ms": 2000,
-          "base_reuse_ms": 900000,
-          "abnormalTime": 30,
-          "abnormalType": "FORCE_MEDITATION",
-          "power": 42.0,
-          "effects": [
-            {
-              "name": "Paralyze",
-              "mul": {
-                "stat": "pDef",
-                "value": 0.1
-              }
-            },
-            {
-              "name": "ManaHealOverTime",
-              "power": [
-                27,
-                30,
-                34,
-                37,
-                42
-              ]
-            }
-          ],
-          "category": "Debuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1093.1831984636344,
-          "reuse_ms": 491932.4393086355
-        },
-        {
           "id": 1012,
           "name": "Cure Poison",
           "level": 3,
@@ -33121,45 +33082,6 @@
           "reuse_ms": 2608.7365254449733
         },
         {
-          "id": 1430,
-          "name": "Invocation",
-          "level": 5,
-          "operateType": "A2",
-          "targetType": "SELF",
-          "isMagic": true,
-          "mp": 34.0,
-          "range": null,
-          "base_cast_ms": 2000,
-          "base_reuse_ms": 900000,
-          "abnormalTime": 30,
-          "abnormalType": "FORCE_MEDITATION",
-          "power": 42.0,
-          "effects": [
-            {
-              "name": "Paralyze",
-              "mul": {
-                "stat": "pDef",
-                "value": 0.1
-              }
-            },
-            {
-              "name": "ManaHealOverTime",
-              "power": [
-                27,
-                30,
-                34,
-                37,
-                42
-              ]
-            }
-          ],
-          "category": "Debuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1043.4946101779894,
-          "reuse_ms": 469572.57458009524
-        },
-        {
           "id": 1012,
           "name": "Cure Poison",
           "level": 3,
@@ -46523,45 +46445,6 @@
           "reuse_ms": 8331.109480285544
         },
         {
-          "id": 1430,
-          "name": "Invocation",
-          "level": 5,
-          "operateType": "A2",
-          "targetType": "SELF",
-          "isMagic": true,
-          "mp": 34.0,
-          "range": null,
-          "base_cast_ms": 2000,
-          "base_reuse_ms": 900000,
-          "abnormalTime": 30,
-          "abnormalType": "FORCE_MEDITATION",
-          "power": 42.0,
-          "effects": [
-            {
-              "name": "Paralyze",
-              "mul": {
-                "stat": "pDef",
-                "value": 0.1
-              }
-            },
-            {
-              "name": "ManaHealOverTime",
-              "power": [
-                27,
-                30,
-                34,
-                37,
-                42
-              ]
-            }
-          ],
-          "category": "Debuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1110.8145973714059,
-          "reuse_ms": 499866.5688171326
-        },
-        {
           "id": 1012,
           "name": "Cure Poison",
           "level": 3,
@@ -49583,43 +49466,6 @@
           "summon": null,
           "cast_ms": 937.464809879509,
           "reuse_ms": 624.9765399196726
-        },
-        {
-          "id": 441,
-          "name": "Force Meditation",
-          "level": 1,
-          "operateType": "A2",
-          "targetType": "SELF",
-          "isMagic": false,
-          "mp": 0.0,
-          "range": null,
-          "base_cast_ms": 2000,
-          "base_reuse_ms": 1800000,
-          "abnormalTime": 60,
-          "abnormalType": "FORCE_MEDITATION",
-          "power": 100.0,
-          "effects": [
-            {
-              "name": "Paralyze",
-              "mul": {
-                "stat": "pDef",
-                "value": 0.2
-              }
-            },
-            {
-              "name": "HealOverTime",
-              "power": 100
-            },
-            {
-              "name": "ManaHealOverTime",
-              "power": 30
-            }
-          ],
-          "category": "Debuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 1249.9530798393453,
-          "reuse_ms": 1124957.7718554107
         },
         {
           "id": 443,
