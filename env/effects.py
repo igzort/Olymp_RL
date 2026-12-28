@@ -824,10 +824,17 @@ def _apply_buffs(env, u):
     for s in u.skills:
         if s.get("cast_ms") is None or s.get("reuse_ms") is None:
             continue
+        if "_base_cast_ms" not in s:
+            s["_base_cast_ms"] = float(s["cast_ms"])
+        if "_base_reuse_ms" not in s:
+            s["_base_reuse_ms"] = float(s["reuse_ms"])
         spd = u.m_atk_spd if s.get("isMagic") else u.atk_spd
         base_spd = u.base_m_atk_spd if s.get("isMagic") else u.base_atk_spd
         if spd > 0 and base_spd > 0:
             r = base_spd / spd
-            s["cast_ms"] = s["cast_ms"] * r
-            s["reuse_ms"] = s["reuse_ms"] * r
+            s["cast_ms"] = s["_base_cast_ms"] * r
+            if s.get("isMagic") and not s.get("staticReuse", False):
+                s["reuse_ms"] = s["_base_reuse_ms"] * r
+            else:
+                s["reuse_ms"] = s["_base_reuse_ms"]
 
