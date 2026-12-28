@@ -17449,31 +17449,6 @@
           "reuse_ms": 8198.873988477259
         },
         {
-          "id": 1042,
-          "name": "Hold Undead",
-          "level": 12,
-          "operateType": "A2",
-          "targetType": "ONE",
-          "isMagic": true,
-          "mp": 204.0,
-          "range": 400,
-          "base_cast_ms": 6000,
-          "base_reuse_ms": 60000,
-          "abnormalTime": 120,
-          "abnormalType": "PARALYZE",
-          "power": null,
-          "effects": [
-            {
-              "name": "Paralyze"
-            }
-          ],
-          "category": "Debuff",
-          "back_only": false,
-          "summon": null,
-          "cast_ms": 3279.5495953909035,
-          "reuse_ms": 32795.495953909034
-        },
-        {
           "id": 1396,
           "name": "Magical Backfire",
           "level": 10,

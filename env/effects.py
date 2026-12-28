@@ -41,7 +41,7 @@ def _apply(env, u, s, tgt):
         })
         _is_dmg = s.get("category") in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain") or bool(
             fx_names & {"PhysicalDamage", "MagicalDamage", "HpDrain", "FatalBlow"})
-        if not (_is_ctrl or _is_dmg):
+        if not (_is_ctrl or _is_dmg) or name in ("Invocation", "Force Meditation"):
             tgt = u  # dst -> caster, бафф/хил пойдёт в caster.active_buffs
     if name == "Power Shot" and u.cid not in (92, 102, 109):
         return 0.0
@@ -151,7 +151,7 @@ def _apply(env, u, s, tgt):
                 if isinstance(fx.get("set"), dict) and fx["set"].get("stat"):
                     _st_s = _FULL_STAT_ALIAS.get(fx["set"]["stat"], fx["set"]["stat"])
                     _st_v = float(fx["set"].get("value", 1.0) or 1.0)
-                    setattr(buff_owner, _st_s, _st_v)
+                    setattr(u, _st_s, _st_v)
                     mods.append((_st_s, "add", _st_v))
                     continue
                 if fx.get("stat") and fx.get("op"):
@@ -278,6 +278,36 @@ def _apply(env, u, s, tgt):
             _hp_gain = _resolve_power(fx.get("power")) or 300.0
             u.hp = min(u.max_hp, u.hp + _hp_gain)
             u.healed += _hp_gain
+        elif _fn == "DispelBySlot":
+            _d_raw = fx.get("dispel") or ""
+            if isinstance(_d_raw, list):
+                _d_str = ";".join(str(x) for x in _d_raw).upper()
+            else:
+                _d_str = str(_d_raw).upper()
+            _d_tgt = tgt
+            if "ROOT" in _d_str:
+                _d_tgt.root = 0.0
+                for _k in [k for k in _d_tgt.active_debuffs if "Root" in k or "Shackle" in k or "Arrest" in k or "Binding" in k]:
+                    _d_tgt.active_debuffs.pop(_k, None)
+            if "PARALYZE" in _d_str:
+                _d_tgt.paralyze = 0.0
+                _d_tgt.anchor = 0.0
+                for _k in [k for k in _d_tgt.active_debuffs if "Anchor" in k or "Lightning" in k or "Medusa" in k]:
+                    _d_tgt.active_debuffs.pop(_k, None)
+            if "BLEED" in _d_str:
+                if getattr(_d_tgt, "active_dots", None):
+                    _d_tgt.active_dots = [d for d in _d_tgt.active_dots if "Bleed" not in d.get("name", "")]
+                for _k in [k for k in _d_tgt.active_debuffs if "Bleed" in k]:
+                    _d_tgt.active_debuffs.pop(_k, None)
+            if "POISON" in _d_str:
+                if getattr(_d_tgt, "active_dots", None):
+                    _d_tgt.active_dots = [d for d in _d_tgt.active_dots if "Poison" not in d.get("name", "")]
+                for _k in [k for k in _d_tgt.active_debuffs if "Poison" in k]:
+                    _d_tgt.active_debuffs.pop(_k, None)
+            if "SHOCK" in _d_str or "STUN" in _d_str:
+                _d_tgt.stun = 0.0
+                for _k in [k for k in _d_tgt.active_debuffs if "Stun" in k or "Shock" in k or "Bash" in k or "Slam" in k]:
+                    _d_tgt.active_debuffs.pop(_k, None)
         elif _fn == "DispelByCategory" and fx.get("slot") == "debuff":
             for _da in ("stun", "sleep", "paralyze", "root", "silence", "phys_silence", "fear", "anchor", "slow", "gloom", "taunt"):
                 setattr(tgt, _da, 0.0)
@@ -341,7 +371,7 @@ def _apply(env, u, s, tgt):
             u.charges = max(0, u.charges - spent)
             charge_mult = 1.0 + 0.15 * spent
         atk_boost *= charge_mult
-        if "MagicalDamage" in fx_names or "HpDrain" in fx_names:
+        if "MagicalDamage" in fx_names or "HpDrain" in fx_names or "DeathLink" in fx_names:
             if tgt.active_buffs.get("Magical Mirror", 0) > 0 and env.rng.random() < 0.30:
                 pass  # Magical Mirror: отражение/блокировка магии со шансом 30%, не 100%
             elif not env._calc_magic_success(u, tgt, s):
@@ -486,6 +516,53 @@ def _apply(env, u, s, tgt):
                 tgt.active_debuffs[name] = _ra_dur
 
     _db_abn = float(s.get("abnormalTime") or 0) * 1000.0
+    # --- General stat Debuff handler (Hex, Power Break, Judgment, Tribunal, Wind Shackle, etc.) ---
+    if "Debuff" in fx_names and tgt is not u and not ud_blocked and float(getattr(tgt, "debuff_immunity", 0.0)) <= 0:
+        _db_s = dict(s)
+        _db_s["activateRate"] = _db_s.get("activateRate") or 60
+        if env._calc_effect_success(u, tgt, _db_s):
+            _db_dur = _db_abn if _db_abn > 0 else 15000.0
+            _dlvl = int(s.get("level") or 1)
+            if not hasattr(tgt, "active_debuff_mods") or tgt.active_debuff_mods is None:
+                tgt.active_debuff_mods = {}
+            # Rollback previous instance of same debuff if re-applied
+            for _ost, _oop, _oval in tgt.active_debuff_mods.pop(name, []):
+                if _oop == "add":
+                    setattr(tgt, _ost, getattr(tgt, _ost, 0.0) - _oval)
+                elif _oop == "mul" and _oval != 0:
+                    setattr(tgt, _ost, getattr(tgt, _ost, 1.0) / _oval)
+            _dmods = []
+            for fx in fxs:
+                if not isinstance(fx, dict) or fx.get("name") != "Debuff":
+                    continue
+                _dpairs = []
+                if fx.get("stat") and fx.get("op"):
+                    _dpairs.append((fx.get("op"), fx.get("stat"), fx.get("value", 0.0)))
+                for _nop in ("add", "mul", "sub"):
+                    _nd = fx.get(_nop)
+                    if isinstance(_nd, dict) and _nd.get("stat"):
+                        _dpairs.append((_nop, _nd.get("stat"), _nd.get("value", 0.0)))
+                for op, raw_st, raw_v in _dpairs:
+                    if isinstance(raw_v, dict):
+                        raw_v = raw_v.get("value", 0.0)
+                    if isinstance(raw_v, (list, tuple)):
+                        raw_v = raw_v[min(len(raw_v) - 1, max(0, _dlvl - 1))] if raw_v else 0.0
+                    if not isinstance(raw_v, (int, float, str)):
+                        continue
+                    val = float(raw_v or 0.0)
+                    if val == 0:
+                        continue
+                    stat = _FULL_STAT_ALIAS.get(raw_st, raw_st)
+                    if op == "sub":
+                        op = "add"; val = -val
+                    if op == "add":
+                        setattr(tgt, stat, getattr(tgt, stat, 0.0) + val)
+                    elif op == "mul":
+                        setattr(tgt, stat, getattr(tgt, stat, 1.0) * val)
+                    _dmods.append((stat, op, val))
+            tgt.active_debuff_mods[name] = _dmods
+            tgt.active_debuffs[name] = _db_dur
+
     for eff, attr, def_dur in (("Stun", "stun", 9000.0), ("Sleep", "sleep", 15000.0), ("Trance", "sleep", 15000.0), ("Root", "root", 15000.0), ("Silence", "silence", 15000.0),
                            ("Mute", "silence", 15000.0), ("PhysicalMute", "phys_silence", 15000.0),
                            ("Fear", "fear", 10000.0), ("Anchor", "anchor", 15000.0), ("Slow", "slow", 15000.0)):

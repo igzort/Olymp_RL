@@ -413,8 +413,11 @@ class OlympArenaEnv(gym.Env):
         # --- прерывание каста цели (calcAtkBreak) ---
         if self._calc_atk_break(tgt, dmg):
             tgt.cast = None
-        if tgt.tp > 0 and tgt.pet_hp > 0:
-            absorb = dmg * 0.40
+        _tp_active = ("Transfer Pain" in getattr(tgt, "active_toggles", set()) or tgt.tp > 0)
+        _tp_in_range = math.hypot(tgt.x - getattr(tgt, "pet_x", tgt.x), tgt.y - getattr(tgt, "pet_y", tgt.y)) <= 400.0
+        if _tp_active and tgt.pet_hp > 0 and _tp_in_range:
+            _tp_ratio = min(0.50, max(0.10, float(getattr(tgt, "transfer_pain_pct", 40.0)) / 100.0))
+            absorb = dmg * _tp_ratio
             tgt.pet_hp = max(0.0, tgt.pet_hp - absorb)
             if getattr(tgt, "pet", None) is not None:
                 tgt.pet.hp = tgt.pet_hp
@@ -722,6 +725,11 @@ class OlympArenaEnv(gym.Env):
             u.active_debuffs[name] = max(0.0, u.active_debuffs[name] - DT)
         for name in [n for n, r in u.active_debuffs.items() if r <= 0]:
             u.active_debuffs.pop(name, None)
+            for _dst, _dop, _dval in getattr(u, "active_debuff_mods", {}).pop(name, []):
+                if _dop == "add":
+                    setattr(u, _dst, getattr(u, _dst, 0.0) - _dval)
+                elif _dop == "mul" and _dval != 0:
+                    setattr(u, _dst, getattr(u, _dst, 1.0) / _dval)
         self._tick_cubics(u, e)
 
     def _tick_cubics(self, u, e):
