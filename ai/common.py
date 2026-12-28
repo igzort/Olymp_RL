@@ -1,5 +1,5 @@
 import math
-from arena_env import DIRS, R_A, DT, PREP_MS, MAX_SK, COLS, TARGET_ACTION_OFFSET
+from arena_env import DIRS, R_A, ARENA_W, ARENA_H, DT, PREP_MS, MAX_SK, COLS, TARGET_ACTION_OFFSET
 
 HEAL_CLASSES = ("Cardinal", "Eva's Saint", "Shilien Saint", "Shillien Saint", "Hierophant")
 SUMMON_CLASSES = ("Arcana Lord", "Elemental Master", "Spectral Master")
@@ -25,8 +25,8 @@ STUN_PARALYZE_CLASSES = (
 BARD_CLASSES = ("Spectral Dancer", "Sword Muse")
 ORC_AND_SORC = ("Archmage", "Titan", "Grand Khavatari", "Dominator", "Doomcryer")
 
-ORC_CLASSES = ("Titan", "Grand Khavatari", "Dominator", "Doomcryer")
-FIGHTER_ARCHER_CLASSES = ("Duelist", "Dreadnought", "Sagittarius", "Moonlight Sentinel", "Ghost Sentinel", "Fortune Seeker", "Maestro")
+FIGHTER_CLASSES = ("Titan", "Grand Khavatari", "Duelist", "Dreadnought", "Fortune Seeker", "Maestro")
+ORC_MYSTIC_CLASSES = ("Dominator", "Doomcryer")
 
 BD_BASE_DANCES = ("Dance of Fire", "Dance of Fury", "Dance of the Warrior", "Dance of the Vampire", "Dance of Light", "Dance of Concentration")
 SWS_BASE_SONGS = ("Song of Champion", "Song of Hunter", "Song of Earth", "Song of Warding", "Song of Vitality", "Song of Wind")
@@ -78,7 +78,7 @@ def _ctrl_idxs(u, mask):
 def _debuff_idxs(u, mask):
     out = []
     for i, s in enumerate(u.skills):
-        if mask[10 + i] and (s.get("category") == "Debuff" or "Debuff" in fx_names(s)):
+        if mask[10 + i] and str(s.get("name", "")) not in ("Aura of Hate", "Aggression") and (s.get("category") == "Debuff" or "Debuff" in fx_names(s)):
             out.append(i)
 
     def _prio(idx):
@@ -138,7 +138,7 @@ def compute_move_dir(env, u, e, tx, ty, dx, dy, d):
     else:
         u._evade_sd = 0
 
-    if math.hypot(u.x + tx * 28.0, u.y + ty * 28.0) >= R_A - 22.0:
+    if abs(u.x + tx * 28.0) >= ARENA_W - 26.0 or abs(u.y + ty * 28.0) >= ARENA_H - 26.0:
         cx_dir = -u.x / (math.hypot(u.x, u.y) or 1.0)
         cy_dir = -u.y / (math.hypot(u.x, u.y) or 1.0)
         tx, ty = tx * 0.35 + cx_dir * 0.85, ty * 0.35 + cy_dir * 0.85
@@ -161,7 +161,7 @@ def compute_move_dir(env, u, e, tx, ty, dx, dy, d):
 
 
 def choose_default_combat(u, e, mask, d, dx, dy, enemy_ctrl, move_dir, ret):
-    if d > 55:
+    if d > 36.0:
         for i, s in enumerate(u.skills):
             if not mask[10 + i]:
                 continue

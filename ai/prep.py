@@ -147,6 +147,10 @@ def choose_prep_action(u, e, mask, now, ret):
                 continue
             if s.get("targetType") in ("ONE", "PARTY_MEMBER") and not is_heal(s) and can_toggle(s, u):
                 return ret(TARGET_ACTION_OFFSET + 0)
+    for sa_nm in ("SA: Bless the Body", "SA: Mental Shield", "SA: Focus"):
+        for i, s in enumerate(u.skills):
+            if 10 + i < len(mask) and mask[10 + i] and str(s.get("name", "")) == sa_nm:
+                return ret(10 + i)
     for i, s in enumerate(u.skills):
         if 10 + i < len(mask) and mask[10 + i] and str(s.get("name", "")) == "Clarity":
             return ret(10 + i)

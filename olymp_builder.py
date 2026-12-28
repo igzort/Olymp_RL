@@ -11,7 +11,7 @@ BUFFS = [('1204', 2), ('1040', 3), ('1036', 2), ('1045', 6), ('1048', 6), ('1086
 
 CLASS_ARCHETYPE = {
     88: 'WARRIOR_HEAVY', 89: 'WARRIOR_HEAVY', 90: 'TANK_HEAVY', 91: 'TANK_HEAVY', 92: 'ARCHER_LIGHT',
-    93: 'WARRIOR_HEAVY', 94: 'MAGE_ROBE', 95: 'MAGE_ROBE', 96: 'MAGE_ROBE', 97: 'HEALER_ROBE',
+    93: 'DAGGER_LIGHT', 94: 'MAGE_ROBE', 95: 'MAGE_ROBE', 96: 'MAGE_ROBE', 97: 'HEALER_ROBE',
     98: 'HEALER_ROBE', 99: 'TANK_HEAVY', 100: 'WARRIOR_HEAVY', 101: 'DAGGER_LIGHT', 102: 'ARCHER_LIGHT',
     103: 'MAGE_ROBE', 104: 'MAGE_ROBE', 105: 'HEALER_ROBE', 106: 'TANK_HEAVY', 107: 'WARRIOR_HEAVY',
     108: 'DAGGER_LIGHT', 109: 'ARCHER_LIGHT', 110: 'MAGE_ROBE', 111: 'MAGE_ROBE', 112: 'HEALER_ROBE',
@@ -102,7 +102,7 @@ PRESETS = {
                        weapon_patk=281, weapon_matk=132,
                        armor_pdef=760, armor_mdef=420,
                        cast_spd_mult=1.00, atk_spd_mult=1.00, speed_add=0,
-                       mods=[], sa=None),
+                       mods=[('add', 'HP', 445)], sa=None),
 }
 JEWELRY = []  # бонусы S-бижутерии уже включены в PRESETS (сет + бижутерия + оружие)
 
@@ -116,11 +116,11 @@ def stat_bonus(value):
 
 
 def con_bonus(con):
-    return stat_bonus(con)
+    return 1.03 ** (float(con) - 35.0)
 
 
 def men_bonus(men):
-    return stat_bonus(men)
+    return 1.03 ** (float(men) - 35.0)
 
 
 def _num(x):
@@ -240,6 +240,16 @@ def build_class(cid, cls, skills, preset):
             if stat and usable(eff.get('using'), preset):
                 add_mod(stat, op, val_of(spec, lvl))
         applied.append({'skillId': int(sid), 'name': s.get('name'), 'level': lvl})
+
+    if cid in (90, 91, 99, 106) and not any(a['skillId'] == 211 for a in applied):
+        add_mod('HP', 'add', 290.0)
+        applied.append({'skillId': 211, 'name': 'Boost HP', 'level': 10})
+
+    final_con = apply_all(st['CON'], mods.get('CON', []))
+    final_men = apply_all(st['MEN'], mods.get('MEN', []))
+    st['HP'] = float(hp78['hp']) * con_bonus(final_con) * 1.32
+    st['MP'] = float(hp78['mp']) * men_bonus(final_men)
+    st['CP'] = float(hp78['cp']) * con_bonus(final_con) * 1.32
 
     unbuffed = {}
     for k, v in st.items():
@@ -559,6 +569,13 @@ def main():
             'operateType': 'A1', 'abnormalType': resolve_abnormal(_name, None), 'abnormalTime': 0,
             'effects': _effs, 'tables': {},
         }
+
+    sa_sticks = [{'id': 9001, 'name': 'SA: Bless the Body', 'level': 5, 'operateType': 'A2', 'targetType': 'SELF', 'isMagic': True, 'mp': 30.0, 'range': None, 'base_cast_ms': 1500, 'base_reuse_ms': 6000, 'abnormalTime': 1200, 'abnormalType': 'MAX_HP_UP', 'power': None, 'effects': [{'name': 'Buff', 'stat': 'max_hp', 'op': 'mul', 'value': 1.35}], 'category': 'Buff', 'back_only': False, 'summon': None, 'cast_ms': 1000.0, 'reuse_ms': 4000.0}, {'id': 9002, 'name': 'SA: Mental Shield', 'level': 4, 'operateType': 'A2', 'targetType': 'SELF', 'isMagic': True, 'mp': 30.0, 'range': None, 'base_cast_ms': 1500, 'base_reuse_ms': 6000, 'abnormalTime': 1200, 'abnormalType': 'DERANGEMENT_DOWN', 'power': None, 'effects': [{'name': 'Buff', 'stat': 'mentalRes', 'op': 'add', 'value': 50.0}], 'category': 'Buff', 'back_only': False, 'summon': None, 'cast_ms': 1000.0, 'reuse_ms': 4000.0}, {'id': 9003, 'name': 'SA: Focus', 'level': 3, 'operateType': 'A2', 'targetType': 'SELF', 'isMagic': True, 'mp': 30.0, 'range': None, 'base_cast_ms': 1500, 'base_reuse_ms': 6000, 'abnormalTime': 1200, 'abnormalType': 'CRITICAL_PROB_UP', 'power': None, 'effects': [{'name': 'Buff', 'stat': 'crit_rate', 'op': 'mul', 'value': 1.3}], 'category': 'Buff', 'back_only': False, 'summon': None, 'cast_ms': 1000.0, 'reuse_ms': 4000.0}]
+    for cdata in out['classes'].values():
+        ex = {str(s.get('name', '')) for s in cdata['skills']}
+        for st_sk in sa_sticks:
+            if st_sk['name'] not in ex:
+                cdata['skills'].append(dict(st_sk))
     with open(OUT_PATH, 'w', encoding='utf-8') as f:
         json.dump(out, f, ensure_ascii=False, indent=2)
     print('saved %s | classes: %d | buffs: %d' % (OUT_PATH, len(out['classes']),

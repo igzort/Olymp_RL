@@ -2,19 +2,17 @@ def choose_tank_action(u, e, mask, d, dx, dy, now, enemy_ctrl, move_dir, ret):
     edebs = getattr(e, "active_debuffs", {})
     last_d = getattr(u, "_last_d", d)
     is_fleeing = (d > last_d + 2.5)
-    # 1. Provoke: force the enemy to target the tank (e.target == "SELF")
-    if getattr(e, "target", "") == "SELF" and "Aggression" not in edebs and u.los(e):
-        for t_nm, t_rng in (("Aggression", 600.0), ("Aura of Hate", 350.0)):
-            if d <= t_rng:
-                for i, s in enumerate(u.skills):
-                    if mask[10 + i] and str(s.get("name", "")) == t_nm:
-                        return ret(10 + i)
+    # 1. Aggression only: interrupt enemy self/pet cast without wasting MP on Aura of Hate
+    if getattr(e, "target", None) in ("SELF", "PET") and getattr(e, "cast", None) is not None and getattr(e, "taunt", 0.0) <= 0 and d <= 600.0 and u.los(e):
+        for i, s in enumerate(u.skills):
+            if mask[10 + i] and str(s.get("name", "")) == "Aggression":
+                return ret(10 + i)
     # 2. Arrest / Shackle / Entangle / Hamstring: stop a fleeing target not under CC, in range, with LOS
     if is_fleeing and not enemy_ctrl and 120.0 < d <= 600.0 and u.los(e):
         for i, s in enumerate(u.skills):
             if mask[10 + i] and str(s.get("name", "")) in ("Arrest", "Shackle", "Entangle", "Hamstring"):
                 return ret(10 + i)
-    reach = 200.0 if getattr(u, "ud", 0) > 0 else 38.0
+    reach = 200.0 if getattr(u, "ud", 0) > 0 else 36.0
     if d > reach:
         # close the distance: walk if free, otherwise auto-attack or use a ranged skill
         if u.root <= 0 and getattr(u, "ud", 0) <= 0:

@@ -1,3 +1,4 @@
+from arena_env import ARENA_W, ARENA_H
 import math
 
 from ai.common import (
@@ -49,7 +50,7 @@ def choose_dagger_action(u, e, mask, d, dx, dy, now, enemy_ctrl, move_dir, ret):
 
     bx = e.x - 22.0 * math.cos(getattr(e, "facing", 0.0))
     by = e.y - 22.0 * math.sin(getattr(e, "facing", 0.0))
-    wall_blocked = (math.hypot(bx, by) > 815.0)
+    wall_blocked = (abs(bx) > ARENA_W - 22.0 or abs(by) > ARENA_H - 22.0)
     if wall_blocked:
         bx, by = e.x, e.y
     bdx, bdy = bx - u.x, by - u.y

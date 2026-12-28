@@ -12,7 +12,8 @@ OLY_CLASSES = _OLYMP_DB["classes"]       # 31 полных профилей кл
 OLY_BUFF_POOL = _OLYMP_DB["oly_buff_pool"]  # 13 баффов пула Олимпиады
 BUFF_IDS = list(OLY_BUFF_POOL.keys())    # порядок драфта: индекс 0..12
 
-MAX_SK, R_A, R_COL, DT, MAX_STEPS = 64, 600.0, 40.0, 100.0, 1800
+MAX_SK, R_A, R_COL, DT, MAX_STEPS = 64, 620.0, 40.0, 100.0, 1800
+ARENA_W, ARENA_H = 620.0, 480.0
 HP_REGENERATE_PERIOD = 3000.0  # мс — период регенерации HP/MP/CP (как в Formulas.java)
 DRAFT_STEPS = 9
 DRAFT_ACTION_OFFSET = 10 + MAX_SK        # 74; действие драфта = DRAFT_ACTION_OFFSET + b_idx
@@ -101,7 +102,7 @@ class Unit:
         self.base_atk_spd = self.atk_spd
         self.base_m_atk_spd = self.m_atk_spd
         wk = cdata.get("equipment", {}).get("weaponKind", "")
-        self.auto_range = 900.0 if wk == "BOW" else 200.0
+        self.auto_range = 900.0 if wk == "BOW" else (80.0 if wk == "POLE" else 45.0)
         self.skills = [dict(s) for s in cdata["skills"]]   # своя копия (тайминги пересчитываются после драфта)
         # --- оружейно-несовместимые скиллы у Unit (Олимп 1x1) ---
         cls_name = self.name
@@ -159,7 +160,7 @@ class Unit:
         self.facing = 0.0
         self.rad = 24.0
         self.cid = int(cdata.get("classId", cdata.get("class_id", 0)) or 0)
-        self.level = 76
+        self.level = 80
         self.base_hp_regen = float(cdata.get("baseHpRegen", 4.0))   # HP за 3000 мс
         self.base_mp_regen = float(cdata.get("baseMpRegen", 3.0))   # MP за 3000 мс
         self.base_cp_regen = float(cdata.get("baseCpRegen", 5.0))   # CP за 3000 мс
@@ -225,23 +226,26 @@ class Unit:
         return best
 
 
-def move_vec(x, y, vx, vy, step):
-    nx, ny = x + vx * step, y + vy * step
-    if nx * nx + ny * ny > (R_A - 24.0) ** 2: return x, y
-    safe_r = R_COL + 10.5
-    for cx, cy in COLS:
+def move_vec(x, y, vx, vy, step, pillars=None):
+    max_x, max_y = ARENA_W - 24.0, ARENA_H - 24.0
+    nx = max(-max_x, min(max_x, x + vx * step))
+    ny = max(-max_y, min(max_y, y + vy * step))
+    cols = pillars if pillars is not None else [(cx, cy, R_COL) for cx, cy in COLS]
+    for cx, cy, cr in cols:
+        safe_r = float(cr) + 18.0
         if math.hypot(nx - cx, ny - cy) <= safe_r:
             rx, ry = x - cx, y - cy
             rl = math.hypot(rx, ry) or 1.0
             tx, ty = -ry / rl, rx / rl
-            if tx * vx + ty * vy < 0: tx, ty = -tx, -ty
-            sx, sy = x + tx * step, y + ty * step
+            if tx * vx + ty * vy < 0:
+                tx, ty = -tx, -ty
+            sx = max(-max_x, min(max_x, x + tx * step))
+            sy = max(-max_y, min(max_y, y + ty * step))
             sr = math.hypot(sx - cx, sy - cy) or 1.0
-            sx = cx + (sx - cx) / sr * (safe_r + 0.5)
-            sy = cy + (sy - cy) / sr * (safe_r + 0.5)
-            if sx * sx + sy * sy <= (R_A - 24.0) ** 2:
-                return sx, sy
-            return x, y
+            if sr < safe_r + 0.5:
+                sx = max(-max_x, min(max_x, cx + (sx - cx) / sr * (safe_r + 0.5)))
+                sy = max(-max_y, min(max_y, cy + (sy - cy) / sr * (safe_r + 0.5)))
+            return sx, sy
     return nx, ny
 
 
@@ -1522,7 +1526,9 @@ class OlympArenaEnv(gym.Env):
             elif self.t * DT >= end:
                 tgt = u if _self_cast else e
                 _eff_d = math.hypot(getattr(tgt, "pet_x", tgt.x) - u.x, getattr(tgt, "pet_y", tgt.y) - u.y) if s.get("targetType") == "ENEMY_SUMMON" else u.dist(tgt)
-                if _self_cast or (_eff_d <= (s.get("range") or float("inf")) and u.los(tgt)):
+                _raw_rng = float(s.get("range") or float("inf"))
+                _fin_rng = 95.0 if (0 < _raw_rng <= 60.0) else _raw_rng
+                if _self_cast or (_eff_d <= _fin_rng and u.los(tgt)):
                     if tgt.mirage > 0 and self.rng.random() < 0.40:
                         pass  # Mirage: шанс сбить каст атакующего
                     else:
@@ -1559,7 +1565,7 @@ class OlympArenaEnv(gym.Env):
                 d = math.hypot(dx, dy) or 1.0
                 if vx * dx / d + vy * dy / d < -0.2:
                     u.auto_attacking = False  # отбегание/кайт прерывает зажатую F1
-                u.x, u.y = move_vec(u.x, u.y, vx, vy, u.eff_speed() / 15.0)
+                u.x, u.y = move_vec(u.x, u.y, vx, vy, u.eff_speed() / 15.0, getattr(self, 'pillars', None))
             elif act == TARGET_ACTION_OFFSET + 0:
                 u.target = "SELF"
             elif act == TARGET_ACTION_OFFSET + 1 and (u.pet_hp > 0 or getattr(e, "pet_hp", 0.0) > 0):
@@ -1598,7 +1604,7 @@ class OlympArenaEnv(gym.Env):
                         hp_dmg = self._hit(u, e, dmg)
                         u.damage_dealt += hp_dmg
                     u.last_attacks = u.last_attacks[-4:]
-                    u.auto_cd = (1017500.0 if u.auto_range >= 800 else 300000.0) / max(u.atk_spd, 1.0)
+                    u.auto_cd = (1017500.0 if u.auto_range >= 800 else 500000.0) / max(u.atk_spd, 1.0)
                     u.auto_cd_max = u.auto_cd
                     u.atk_cd = (u.auto_cd * 0.50) if u.auto_range >= 800 else min(250.0, u.auto_cd * 0.30)
             elif 10 <= act < 10 + len(u.skills) and self._ready(u, act - 10):
@@ -1616,7 +1622,7 @@ class OlympArenaEnv(gym.Env):
         if u.pet_hp > 0 and u.alive and u.pet_patk > 0 and self.t * DT >= PREP_MS:
             pd = math.hypot(e.x - u.pet_x, e.y - u.pet_y) or 1.0
             if pd > 45.0:
-                u.pet_x, u.pet_y = move_vec(u.pet_x, u.pet_y, (e.x - u.pet_x)/pd, (e.y - u.pet_y)/pd, u.pet_spd / 15.0)
+                u.pet_x, u.pet_y = move_vec(u.pet_x, u.pet_y, (e.x - u.pet_x)/pd, (e.y - u.pet_y)/pd, u.pet_spd / 15.0, getattr(self, 'pillars', None))
             elif u.pet_cd <= 0:
                 e._pet_hit_t = self.t * DT
                 dmg = 70.0 * u.pet_patk * 2.0 / e.eff_p_def()
@@ -1977,7 +1983,7 @@ class OlympArenaEnv(gym.Env):
             d = step
             while d <= max_dist:
                 px, py = u.x + vx * d, u.y + vy * d
-                if math.hypot(px, py) >= R_A - u.rad:
+                if abs(px) >= ARENA_W - u.rad or abs(py) >= ARENA_H - u.rad:
                     hit = d / max_dist
                     break
                 blocked = False
@@ -2193,6 +2199,36 @@ class OlympArenaEnv(gym.Env):
         prev_ctrl = sum(1 for v in (e.stun, getattr(e, "sleep", 0), e.root, e.silence, e.fear, e.anchor, getattr(e, "paralyze", 0)) if v > 0)
         if a.alive: self._step_unit(a, int(action), e)
         if e.alive: self._step_unit(e, int(e_act), a)
+        if a.alive and e.alive:
+            ddx, ddy = e.x - a.x, e.y - a.y
+            dd = math.hypot(ddx, ddy)
+            min_sep = 28.0
+            if dd < min_sep:
+                if dd < 1e-4:
+                    nx_s, ny_s = 1.0, 0.0
+                else:
+                    nx_s, ny_s = ddx / dd, ddy / dd
+                max_x, max_y = ARENA_W - 24.0, ARENA_H - 24.0
+                a_wall = (abs(a.x) >= max_x - 3.0 or abs(a.y) >= max_y - 3.0)
+                e_wall = (abs(e.x) >= max_x - 3.0 or abs(e.y) >= max_y - 3.0)
+                if a_wall and getattr(a, '_moving', False):
+                    tx_s, ty_s = -ny_s, nx_s
+                    if tx_s * (-a.x) + ty_s * (-a.y) < 0:
+                        tx_s, ty_s = -tx_s, -ty_s
+                    a.x = max(-max_x, min(max_x, a.x + tx_s * 14.0))
+                    a.y = max(-max_y, min(max_y, a.y + ty_s * 14.0))
+                elif e_wall and getattr(e, '_moving', False):
+                    tx_s, ty_s = -ny_s, nx_s
+                    if tx_s * (-e.x) + ty_s * (-e.y) < 0:
+                        tx_s, ty_s = -tx_s, -ty_s
+                    e.x = max(-max_x, min(max_x, e.x + tx_s * 14.0))
+                    e.y = max(-max_y, min(max_y, e.y + ty_s * 14.0))
+                else:
+                    push = 0.5 * (min_sep - dd)
+                    a.x = max(-max_x, min(max_x, a.x - nx_s * push))
+                    a.y = max(-max_y, min(max_y, a.y - ny_s * push))
+                    e.x = max(-max_x, min(max_x, e.x + nx_s * push))
+                    e.y = max(-max_y, min(max_y, e.y + ny_s * push))
         self.t += 1
         prep_phase = DRAFT_MS <= t_ms < PREP_MS
         # --- автоатака (зажатая F1) в конце тика для обоих бойцов ---
@@ -2202,21 +2238,34 @@ class OlympArenaEnv(gym.Env):
             if (u.auto_attacking and u.cast is None and not prep_phase
                     and u.stun <= 0 and getattr(u, "sleep", 0) <= 0
                     and u.fear <= 0 and u.anchor <= 0
-                    and u.atk_cd <= 0
+                    and u.auto_cd <= 0
                     and u.dist(tgt) <= u.auto_range
                     and u.los(tgt)):
                 u.facing = math.atan2(tgt.y - u.y, tgt.x - u.x)
                 dmg = 70.0 * u.p_atk / tgt.eff_p_def()
+                hp_dmg = 0.0
                 if self._calc_hit_miss(u, tgt):
-                    pass  # промах автоатакой (calcHitMiss)
+                    u.last_attacks.append("miss")
                 else:
-                    if self._calc_crit(u, tgt):  # calcCrit для автоатаки
+                    shld = self._calc_shld_use(u, tgt)
+                    is_crit = self._calc_crit(u, tgt)
+                    if is_crit:
                         dmg *= 2.0
+                    if shld == 2:
+                        u.last_attacks.append("perfect block -1")
+                    elif shld == 1:
+                        u.last_attacks.append(f"block -{int(dmg)}")
+                    else:
+                        u.last_attacks.append(f"crit {int(dmg)}!" if is_crit else f"{int(dmg)}")
                     hp_dmg = self._hit(u, tgt, dmg)
                     u.damage_dealt += hp_dmg
+                u.last_attacks = u.last_attacks[-4:]
                 if hp_dmg > 0 and self._first_blood is None:
                     self._first_blood = "agent" if u is a else "enemy"
-                u.atk_cd = 500000.0 / max(u.atk_spd, 100.0)
+                full_cd = (1017500.0 if u.auto_range >= 800 else 500000.0) / max(u.atk_spd, 100.0)
+                u.auto_cd = full_cd
+                u.auto_cd_max = full_cd
+                u.atk_cd = (full_cd * 0.50) if u.auto_range >= 800 else min(250.0, full_cd * 0.30)
         dist = a.dist(e)
         dmg_a = (he - e.hp) + (ce - e.cp)
         dmg_e = (ha - a.hp) + (ca - a.cp)

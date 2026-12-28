@@ -3,7 +3,7 @@ import torch
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 import pygame
-from arena_env import OlympArenaEnv, COLS, R_COL, R_A
+from arena_env import OlympArenaEnv, COLS, R_COL, R_A, ARENA_W, ARENA_H
 from sb3_contrib import MaskablePPO
 
 pygame.init()
@@ -501,7 +501,7 @@ def main():
                 del names[:-10]
 
         screen.fill((24, 28, 36))
-        pygame.draw.circle(screen, (55, 62, 76), (CX, CY), int(R_A * SCALE), 2)
+        pygame.draw.rect(screen, (55, 62, 76), pygame.Rect(int(CX - ARENA_W * SCALE), int(CY - ARENA_H * SCALE), int(2 * ARENA_W * SCALE), int(2 * ARENA_H * SCALE)), 2)
         for cx, cy, cr in getattr(env, "pillars", []):
             pygame.draw.circle(screen, (105, 105, 105), to_scr(cx, cy), max(1, int(cr * SCALE)))
 
