@@ -119,15 +119,64 @@ class Unit:
         self.def_crit_rate = float(st.get("DEFENCE_CRITICAL_RATE", 0))
         self.def_crit_rate_add = float(st.get("DEFENCE_CRITICAL_RATE_ADD", 0))
         self.has_shield = bool(st.get("HAS_SHIELD", False))
+        self.vampiric_pct = 0.0
+        self.reflect_pct = 0.0
+        self.heal_effect_mult = 1.0
+        self.p_skill_evas = 0.0
+        self.debuff_immunity = 0.0
+        self.reg_hp_add = 0.0
+        self.reg_mp_add = 0.0
+        self.crit_dmg_add = float(st.get("CRITDMGADD", 0))
+        self.crit_dmg_mult = 1.0
+        self.crit_dmg_pos = 1.0
+        self.invul_ms = 0.0
+
+        self.passive_names = {p.get("name") for p in cdata.get("passives", []) if isinstance(p, dict)}
+        self.passive_traits = {}
+        self.blow_rate_mult = 1.0
+        self.aegis = ("Aegis" in self.passive_names) or (self.name in ("Phoenix Knight", "Hell Knight"))
+        self.magic_mp_mult = 1.0
+        self.dance_mp_mult = 1.0
+        self.skill_mastery_bonus = 2.0 if "Skill Mastery" in self.passive_names else 0.0
+        self.final_fortress_pdef = 215.75 if "Final Fortress" in self.passive_names else 0.0
+        self.final_frenzy_patk = 129.3 if "Final Frenzy" in self.passive_names else 0.0
+        self.acrobatic_evas = 6.0 if "Acrobatic Move" in self.passive_names else 0.0
+        self.esprit_mp = 1.5 if "Esprit" in self.passive_names else 0.0
+        self.clear_mind_mp = 4.9 if "Clear Mind" in self.passive_names else 0.0
+        if "Assassination" in self.passive_names and wk == "DAGGER":
+            self.blow_rate_mult *= 1.20
+        if "Divine Lore" in self.passive_names:
+            self.magic_mp_mult *= 0.95
+        if "Summon Lore" in self.passive_names and cdata.get("equipment", {}).get("armor") in ("ROBE", "MAGIC"):
+            self.magic_mp_mult *= 0.97
+        if "Inner Rhythm" in self.passive_names:
+            self.dance_mp_mult *= 0.90
+        if "Archery" in self.passive_names and wk == "BOW":
+            self.auto_range += 100.0
+        if "Long Shot" in self.passive_names and wk == "BOW":
+            self.auto_range += 400.0
+        if "Quick Step" in self.passive_names and self.name == "Adventurer" and self.speed < 135.0:
+            self.speed += 11.0
+        for p in cdata.get("passives", []):
+            if not isinstance(p, dict):
+                continue
+            for eff in p.get("effects") or []:
+                if isinstance(eff, dict) and eff.get("name") == "DefenceTrait":
+                    for tk, tv in eff.items():
+                        if tk != "name" and isinstance(tv, (int, float)):
+                            self.passive_traits[tk] = self.passive_traits.get(tk, 0.0) + float(tv)
+
 
         # Cardinal (cid 97): исключаем чужой скилл Vampiric Touch, оставить олимпийские
         # Augment: Prominence, Might of Heaven и Mana Burn.
         if self.cid == 97:
             self.skills = [s for s in self.skills if s.get("name") != "Vampiric Touch"]
 
-    def eff_p_def(self): return self.p_def + (1800.0 if self.ud > 0 else 0.0)
+    def eff_p_atk(self): return self.p_atk + (self.final_frenzy_patk if self.hp < self.max_hp * 0.30 else 0.0)
+    def eff_p_def(self): return self.p_def + (1800.0 if self.ud > 0 else 0.0) + (self.final_fortress_pdef if self.hp < self.max_hp * 0.30 else 0.0)
     def eff_m_def(self): return (self.m_def + (1350.0 if self.ud > 0 else 0.0)) * (0.77 if self.gloom > 0 else 1.0)
     def eff_speed(self): return self.speed * (1.30 if self.dash > 0 else 1.0) * (0.70 if self.slow > 0 else 1.0)
+    def eff_evasion(self): return self.evasion + (self.acrobatic_evas if getattr(self, '_moving', False) else 0.0)
     def dist(self, o): return math.hypot(self.x - o.x, self.y - o.y)
 
     def los(self, o):

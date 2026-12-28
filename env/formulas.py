@@ -197,6 +197,7 @@ def _skill_val(env, s, key, default=0.0):
         return float(default)
 
 def _calc_blow_success(env, u, tgt, s):
+    _b_mult = float(getattr(u, 'blow_rate_mult', 1.0))
     """calcBlowSuccess(attacker, target, skill) — шанс попадания блоу-скилла."""
     dex_mod = env._stat_bonus(getattr(u, "dex", 1))
     blow_chance = env._skill_val(s, "blowChance", 40.0)
@@ -213,6 +214,8 @@ def _calc_blow_success(env, u, tgt, s):
     return env.rng.random() * 100.0 < rate
 
 def _calc_phys_skill_evasion(env, u, tgt, s):
+    if float(getattr(tgt, 'p_skill_evas', 0.0)) > 0 and env.rng.random() * 100.0 < float(tgt.p_skill_evas):
+        return True
     if s.get("isMagic", False):
         return False
     _tb = getattr(tgt, "active_buffs", {}) or {}
@@ -234,6 +237,23 @@ def _calc_magic_success(env, u, tgt, s):
     return env.rng.random() < chance
 
 def _calc_effect_success(env, u, tgt, s):
+    if float(getattr(tgt, 'debuff_immunity', 0.0)) > 0:
+        return 0.0
+    _pt = dict(getattr(tgt, 'passive_traits', {}) or {})
+    for _bk, _bv in (getattr(tgt, 'buff_traits', {}) or {}).items():
+        _pt[_bk] = _pt.get(_bk, 0.0) + float(_bv)
+    _fx_set = {fx.get('name') for fx in (s.get('effects') or []) if isinstance(fx, dict)}
+    _trait_res = 0.0
+    if _fx_set & {'Root'}:
+        _trait_res = max(_trait_res, float(_pt.get('HOLD', 0.0)))
+    if _fx_set & {'Sleep'}:
+        _trait_res = max(_trait_res, float(_pt.get('SLEEP', 0.0)))
+    if _fx_set & {'Fear', 'Mute', 'Silence', 'Anchor', 'Confuse', 'Bluff', 'TargetCancel'}:
+        _trait_res = max(_trait_res, float(_pt.get('DERANGEMENT', 0.0)))
+    if _fx_set & {'Poison', 'DamOverTime'}:
+        _trait_res = max(_trait_res, float(_pt.get('POISON', 0.0)))
+    if _fx_set & {'Bleed'}:
+        _trait_res = max(_trait_res, float(_pt.get('BLEED', 0.0)))
     """calcEffectSuccess + calcLvlBonusMod — шанс прохождения дебаффа."""
     activate_rate = env._skill_val(s, "activateRate", 0.0)
     if activate_rate == -1.0 or activate_rate > 99.0:
@@ -341,8 +361,10 @@ def _calc_regen(env, u, kind):
     stat_bonus = 1.0 + max(0, lvl - 70) * 0.03  # CON/MEN/WIT бонус к регену
 
     if kind == "hp":
+        base += float(getattr(u, 'reg_hp_add', 0.0))
         init = u.base_hp_regen * level_mod * stat_bonus  # CON бонус
     elif kind == "mp":
+        base += float(getattr(u, 'reg_mp_add', 0.0)) + (getattr(u, 'esprit_mp', 0.0) if getattr(u, '_moving', False) else getattr(u, 'clear_mind_mp', 0.0))
         init = u.base_mp_regen * level_mod * stat_bonus  # MEN бонус
     else:  # cp
         init = u.base_cp_regen * level_mod * stat_bonus  # CON бонус

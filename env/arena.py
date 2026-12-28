@@ -383,6 +383,8 @@ class OlympArenaEnv(gym.Env):
         return m
 
     def _hit(self, u, tgt, dmg):
+        if getattr(tgt, "invul_ms", 0.0) > 0:
+            return 0.0
         if dmg <= 0:
             return 0.0
         if dmg >= 800.0:
@@ -615,7 +617,11 @@ class OlympArenaEnv(gym.Env):
                     u.auto_cd_max = u.auto_cd
                     u.atk_cd = (u.auto_cd * 0.50) if u.auto_range >= 800 else min(250.0, u.auto_cd * 0.30)
             elif 10 <= act < 10 + len(u.skills) and getattr(u, "atk_cd", 0.0) <= 0 and self._ready(u, act - 10):
-                s = u.skills[act - 10]; mp_cost = 10.0 if (s.get("name") == "Augment: Prominence" and u is getattr(self, "enemy", None) and not getattr(self, "use_self_play", False)) else float(s.get("mp") or 0); u.mp = max(0.0, u.mp - mp_cost); u.mp_spent += mp_cost
+                s = u.skills[act - 10]; mp_cost = 10.0 if (s.get("name") == "Augment: Prominence" and u is getattr(self, "enemy", None) and not getattr(self, "use_self_play", False)) else float(s.get("mp") or 0)
+                if s.get("isMagic"):
+                    mp_cost *= float(getattr(u, "magic_mp_mult", 1.0))
+                elif str(s.get("name", "")).startswith(("Dance of", "Song of", "Demonic Blade Dance")):
+                    mp_cost *= float(getattr(u, "dance_mp_mult", 1.0)); u.mp = max(0.0, u.mp - mp_cost); u.mp_spent += mp_cost
                 u.facing = math.atan2(e.y - u.y, e.x - u.x)
                 if s.get("operateType") == "T":
                     ticks = 0

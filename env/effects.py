@@ -2,6 +2,23 @@ import math, random
 from env.constants import *
 from env.formulas import _resolve_power
 
+_FULL_STAT_ALIAS = {
+    "maxHp": "max_hp", "maxMp": "max_mp", "maxCp": "max_cp",
+    "pAtk": "p_atk", "pDef": "p_def", "mAtk": "m_atk", "mDef": "m_def",
+    "runSpd": "speed", "pAtkSpd": "atk_spd", "mAtkSpd": "m_atk_spd",
+    "rCrit": "crit_rate", "critRate": "crit_rate",
+    "cAtk": "crit_dmg_mult", "critDmg": "crit_dmg_mult",
+    "critDmgPos": "crit_dmg_pos", "critRatePos": "crit_dmg_pos", "critDmgAdd": "crit_dmg_add",
+    "mCritRate": "mcrit_rate", "rEvas": "evasion", "accCombat": "accuracy",
+    "rShld": "shield_rate", "sDef": "shield_def", "pAtkRange": "auto_range",
+    "absorbDam": "vampiric_pct", "reflectDam": "reflect_pct",
+    "healEffect": "heal_effect_mult", "pSkillEvas": "p_skill_evas",
+    "regHp": "reg_hp_add", "regMp": "reg_mp_add",
+    "mentalRes": "mentalRes", "debuffVuln": "mentalRes", "cancelVuln": "mentalRes",
+    "blowRate": "blow_rate_mult", "transDam": "transfer_pain_pct",
+    "debuffImmunity": "debuff_immunity",
+}
+
 def _apply(env, u, s, tgt):
     fxs = s["effects"] or []
     fx_names = {fx.get("name") for fx in fxs if isinstance(fx, dict)}
@@ -77,8 +94,13 @@ def _apply(env, u, s, tgt):
             u.active_toggles.discard(name)
             for stat, op, val in u.toggle_mods.pop(name, []):
                 if op == "add":
-                    cur = getattr(u, stat, 0.0)
-                    setattr(u, stat, cur - val)
+                    if str(stat).startswith("trait:"):
+                        _tk = stat.split(":", 1)[1]
+                        _bt = getattr(u, "buff_traits", {})
+                        _bt[_tk] = max(0.0, _bt.get(_tk, 0.0) - val)
+                    else:
+                        cur = getattr(u, stat, 0.0)
+                        setattr(u, stat, cur - val)
                 elif op == "mul":
                     cur = getattr(u, stat, 1.0)
                     setattr(u, stat, cur / val if val != 0 else cur)
@@ -86,20 +108,76 @@ def _apply(env, u, s, tgt):
             # включить тоггл и применить стат-модификаторы из эффектов
             u.active_toggles.add(name)
             mods = []
+            _T_ALIAS = {
+                "maxHp": "max_hp", "maxMp": "max_mp", "maxCp": "max_cp",
+                "pAtk": "p_atk", "pDef": "p_def", "mAtk": "m_atk", "mDef": "m_def",
+                "runSpd": "speed", "pAtkSpd": "atk_spd", "mAtkSpd": "m_atk_spd",
+                "rCrit": "crit_rate", "cAtk": "crit_dmg_mult", "critDmgPos": "crit_dmg_pos",
+                "rEvas": "evasion", "accCombat": "accuracy", "rShld": "shield_rate", "sDef": "shield_def",
+            }
+            _t_lvl = int(s.get("level") or 1)
             for fx in (s.get("effects") or []):
                 if not isinstance(fx, dict):
                     continue
-                stat = fx.get("stat"); op = fx.get("op"); val = float(fx.get("value", 0.0) or 0.0)
-                if not stat or not op or val == 0:
+                _pairs = []
+                if fx.get("name") == "DefenceTrait":
+                    _bt = getattr(u, "buff_traits", None)
+                    if _bt is None:
+                        _bt = {}
+                        u.buff_traits = _bt
+                    for _tk, _tv in fx.items():
+                        if _tk == "name":
+                            continue
+                        if isinstance(_tv, list) and _tv:
+                            _tv = _tv[min(len(_tv) - 1, max(0, _t_lvl - 1))]
+                        if isinstance(_tv, (int, float)) and _tv != 0:
+                            _bt[_tk] = _bt.get(_tk, 0.0) + float(_tv)
+                            mods.append((f"trait:{_tk}", "add", float(_tv)))
                     continue
-                stat = _STAT_ALIAS.get(stat, stat)
-                if op == "add":
-                    cur = getattr(u, stat, 0.0)
-                    setattr(u, stat, cur + val)
-                elif op == "mul":
-                    cur = getattr(u, stat, 1.0)
-                    setattr(u, stat, cur * val)
-                mods.append((stat, op, val))
+                if fx.get("name") == "DefenceTrait":
+                    _bt = getattr(buff_owner, "buff_traits", None)
+                    if _bt is None:
+                        _bt = {}
+                        buff_owner.buff_traits = _bt
+                    for _tk, _tv in fx.items():
+                        if _tk == "name":
+                            continue
+                        if isinstance(_tv, list) and _tv:
+                            _tv = _tv[min(len(_tv) - 1, max(0, _blvl - 1))]
+                        if isinstance(_tv, (int, float)) and _tv != 0:
+                            _bt[_tk] = _bt.get(_tk, 0.0) + float(_tv)
+                            mods.append((f"trait:{_tk}", "add", float(_tv)))
+                    continue
+                if isinstance(fx.get("set"), dict) and fx["set"].get("stat"):
+                    _st_s = _FULL_STAT_ALIAS.get(fx["set"]["stat"], fx["set"]["stat"])
+                    _st_v = float(fx["set"].get("value", 1.0) or 1.0)
+                    setattr(buff_owner, _st_s, _st_v)
+                    mods.append((_st_s, "add", _st_v))
+                    continue
+                if fx.get("stat") and fx.get("op"):
+                    _pairs.append((fx.get("op"), fx.get("stat"), fx.get("value", 0.0)))
+                for _nop in ("add", "mul", "sub"):
+                    _nd = fx.get(_nop)
+                    if isinstance(_nd, dict) and _nd.get("stat"):
+                        _pairs.append((_nop, _nd.get("stat"), _nd.get("value", 0.0)))
+                for op, raw_st, raw_v in _pairs:
+                    if isinstance(raw_v, dict):
+                        raw_v = raw_v.get("value", 0.0)
+                    if isinstance(raw_v, (list, tuple)):
+                        raw_v = raw_v[min(len(raw_v) - 1, max(0, _t_lvl - 1))] if raw_v else 0.0
+                    if not isinstance(raw_v, (int, float, str)):
+                        continue
+                    val = float(raw_v or 0.0)
+                    if val == 0:
+                        continue
+                    stat = _FULL_STAT_ALIAS.get(raw_st, raw_st)
+                    if op == "sub":
+                        op = "add"; val = -val
+                    if op == "add":
+                        setattr(u, stat, getattr(u, stat, 0.0) + val)
+                    elif op == "mul":
+                        setattr(u, stat, getattr(u, stat, 1.0) * val)
+                    mods.append((stat, op, val))
             u.toggle_mods[name] = mods
         u.toggle_cd[name] = 60000.0
         if env.t * DT < PREP_MS:
@@ -162,11 +240,58 @@ def _apply(env, u, s, tgt):
                 heal = u.max_hp * (heal / 100.0)
             else:
                 heal += math.sqrt(max(float(u.m_atk), 1.0) * 4.0)
+        heal *= float(getattr(u, 'heal_effect_mult', 1.0))
         u.hp = min(u.max_hp, u.hp + heal)
         u.healed += heal
         if heal > 0:
             u.last_heals.append(f"{name} (+{int(heal)})")
             u.last_heals = u.last_heals[-4:]
+    # --- Part 3.2: Invincible, FocusEnergy, CpHeal, RebalanceHP, ManaHeal, HpByLevel, Cleanse/Dispel ---
+    for fx in fxs:
+        if not isinstance(fx, dict):
+            continue
+        _fn = fx.get("name")
+        _slvl = int(s.get("level") or 1)
+        if _fn == "Invincible":
+            _inv_dur = float(s.get("abnormalTime") or 10) * 1000.0
+            u.invul_ms = max(getattr(u, "invul_ms", 0.0), _inv_dur)
+            u.active_buffs[name] = _inv_dur
+        elif _fn == "FocusEnergy":
+            _ch_v = fx.get("charge", 1)
+            if isinstance(_ch_v, list) and _ch_v:
+                _ch_v = _ch_v[min(len(_ch_v) - 1, max(0, _slvl - 1))]
+            u.charges = min(7, max(u.charges, int(_ch_v or 1)))
+        elif _fn == "CpHeal":
+            _cp_add = _resolve_power(fx.get("power")) or _resolve_power(s.get("power")) or 500.0
+            tgt.cp = min(tgt.max_cp, tgt.cp + _cp_add)
+        elif _fn == "RebalanceHP" and u.pet_hp > 0 and getattr(u, "pet_max_hp", 0.0) > 0:
+            _avg_pct = (u.hp / max(u.max_hp, 1.0) + u.pet_hp / max(u.pet_max_hp, 1.0)) * 0.5
+            u.hp = min(u.max_hp, max(1.0, u.max_hp * _avg_pct))
+            u.pet_hp = min(u.pet_max_hp, max(1.0, u.pet_max_hp * _avg_pct))
+        elif _fn in ("ManaHeal", "ManaHealByLevel", "ManaHealOverTime"):
+            _mp_pow = _resolve_power(fx.get("power")) or _resolve_power(s.get("power")) or 60.0
+            _mp_gain = _mp_pow + (math.sqrt(max(float(u.m_atk), 1.0)) * 0.5 if _fn == "ManaHealByLevel" else 0.0)
+            if _fn == "ManaHealOverTime":
+                _mp_gain *= 5.0
+            tgt.mp = min(tgt.max_mp, tgt.mp + _mp_gain)
+        elif _fn == "HpByLevel":
+            _hp_gain = _resolve_power(fx.get("power")) or 300.0
+            u.hp = min(u.max_hp, u.hp + _hp_gain)
+            u.healed += _hp_gain
+        elif _fn == "DispelByCategory" and fx.get("slot") == "debuff":
+            for _da in ("stun", "sleep", "paralyze", "root", "silence", "phys_silence", "fear", "anchor", "slow", "gloom", "taunt"):
+                setattr(tgt, _da, 0.0)
+            tgt.active_dots = []
+            tgt.active_debuffs.clear()
+        elif _fn in ("DispelRandom", "DispelBySlotProbability") and tgt is not u and tgt.ud <= 0:
+            _d_max = int(fx.get("max") or 3)
+            _d_rate = int(s.get("activateRate") or 40)
+            _canceled = env._calc_cancel_effects(u, tgt, s, "buff", _d_rate, _d_max)
+            for _cn in _canceled:
+                if isinstance(tgt.active_buffs, dict):
+                    tgt.active_buffs.pop(_cn, None)
+                tgt.drafted_buffs = [b for b in getattr(tgt, "drafted_buffs", []) if b != _cn]
+
     if s.get("category") == "Blow":
         if not env._calc_blow_success(u, tgt, s):
             pass  # блоу промахнулся (calcBlowSuccess)
@@ -222,7 +347,7 @@ def _apply(env, u, s, tgt):
             elif not env._calc_magic_success(u, tgt, s):
                 pass  # маг. фейл (calcMagicSuccess) — урон не наносится
             else:
-                mult = (1.0 + 1.2 * (1.0 - u.hp / u.max_hp)) if name == "Curse Death Link" else 1.0
+                mult = (1.0 + 1.5 * max(0.0, 1.0 - u.hp / max(u.max_hp, 1.0))) if (name == "Curse Death Link" or "DeathLink" in fx_names) else 1.0
                 m_atk = u.m_atk
                 m_def = tgt.eff_m_def()
                 bss = bool(s.get("bss"))
@@ -235,7 +360,13 @@ def _apply(env, u, s, tgt):
                     dmg *= getattr(u, "crit_dmg_mult", 1.0)
                 hp_dmg += env._hit(u, tgt, dmg)
                 if "HpDrain" in fx_names: u.hp = min(u.max_hp, u.hp + dmg * 0.60)
-        if "PhysicalDamage" in fx_names or "FatalBlow" in fx_names:
+        if "PhysicalDamage" in fx_names or "FatalBlow" in fx_names or "EnergyDamage" in fx_names or "PhysicalDamageHpLink" in fx_names:
+            if "EnergyDamage" in fx_names and u.charges > 0:
+                _ed_spent = min(u.charges, int(s.get("num_charges") or 2))
+                u.charges = max(0, u.charges - _ed_spent)
+                atk_boost *= (1.0 + 0.15 * _ed_spent)
+            if "PhysicalDamageHpLink" in fx_names:
+                atk_boost *= (1.0 + 1.5 * max(0.0, 1.0 - u.hp / max(u.max_hp, 1.0)))
             if name in ("Sonic Rage", "Raging Force"):
                 pass  # обычный урон с руки уже наложен выше
             elif env._calc_phys_skill_evasion(u, tgt, s):
@@ -294,6 +425,66 @@ def _apply(env, u, s, tgt):
             tgt.active_buff_mods[name] = [(stat_name, "mul", 0.9)]
         tgt.active_buffs[name] = 120000.0
         tgt.active_debuffs[name] = 120000.0
+    # --- Lethal (halfLethal / fullLethal) ---
+    for fx in fxs:
+        if isinstance(fx, dict) and fx.get("name") == "Lethal" and tgt is not u and tgt.ud <= 0:
+            _hl = float(fx.get("halfLethal") or 0.0)
+            _fl = float(fx.get("fullLethal") or 0.0)
+            _r_let = env.rng.random() * 100.0
+            if _fl > 0 and _r_let < _fl:
+                tgt.cp = 0.0
+                tgt.hp = max(1.0, tgt.hp * 0.50)
+            elif _hl > 0 and _r_let < _hl:
+                tgt.cp = 0.0
+        elif isinstance(fx, dict) and fx.get("name") == "CpDamPercent" and tgt is not u and tgt.ud <= 0:
+            _cp_pct = _resolve_power(fx.get("power"))
+            if _cp_pct > 0:
+                tgt.cp = max(0.0, tgt.cp * (1.0 - min(100.0, _cp_pct) / 100.0))
+        elif isinstance(fx, dict) and fx.get("name") in ("DamOverTime", "ManaDamOverTime") and tgt is not u and tgt.ud <= 0:
+            _dot_s = dict(s)
+            _dot_s["activateRate"] = _dot_s.get("activateRate") or 60
+            if env._calc_effect_success(u, tgt, _dot_s):
+                _dot_pow = _resolve_power(fx.get("power")) or 40.0
+                _dot_dur = float(s.get("abnormalTime") or 15) * 1000.0
+                _is_mp_dot = (fx.get("name") == "ManaDamOverTime")
+                if not hasattr(tgt, "active_dots") or tgt.active_dots is None:
+                    tgt.active_dots = []
+                tgt.active_dots = [d for d in tgt.active_dots if d.get("name") != name]
+                tgt.active_dots.append({"name": name, "rem_ms": _dot_dur, "tick_ms": 3000.0, "dmg": _dot_pow * 3.0, "is_mp": _is_mp_dot})
+                tgt.active_debuffs[name] = _dot_dur
+        elif isinstance(fx, dict) and fx.get("name") == "Petrification" and tgt is not u and tgt.ud <= 0:
+            _pet_s = dict(s)
+            _pet_s["activateRate"] = _pet_s.get("activateRate") or 60
+            if env._calc_effect_success(u, tgt, _pet_s):
+                _pet_dur = float(s.get("abnormalTime") or 15) * 1000.0
+                tgt.paralyze = max(getattr(tgt, "paralyze", 0.0), _pet_dur)
+                tgt.cast = None
+                tgt.active_debuffs[name] = _pet_dur
+        elif isinstance(fx, dict) and fx.get("name") == "SkillTurning" and tgt is not u and tgt.ud <= 0:
+            _turn_ch = float(fx.get("chance") or 50.0)
+            if env.rng.random() * 100.0 < _turn_ch:
+                tgt.cast = None
+        elif isinstance(fx, dict) and fx.get("name") == "Betray" and tgt is not u and getattr(tgt, "pet_hp", 0.0) > 0:
+            _bet_s = dict(s)
+            _bet_s["activateRate"] = _bet_s.get("activateRate") or 70
+            if env._calc_effect_success(u, tgt, _bet_s):
+                _bet_dmg = 70.0 * float(getattr(tgt, "pet_patk", 500.0)) / max(tgt.eff_p_def(), 1.0)
+                hp_dmg += env._hit(u, tgt, _bet_dmg)
+        elif isinstance(fx, dict) and fx.get("name") in ("TargetMe", "TargetMeProbability") and tgt is not u and tgt.ud <= 0:
+            _tm_ch = float(fx.get("chance") or 80.0)
+            if env.rng.random() * 100.0 < _tm_ch:
+                tgt.target = "ENEMY"
+                tgt.taunt = 3000.0
+                tgt.active_debuffs[name] = 3000.0
+        elif isinstance(fx, dict) and fx.get("name") == "RunAway" and tgt is not u and tgt.ud <= 0:
+            _ra_s = dict(s)
+            _ra_s["activateRate"] = _ra_s.get("activateRate") or 40
+            if env._calc_effect_success(u, tgt, _ra_s):
+                _ra_dur = float(s.get("abnormalTime") or 10) * 1000.0
+                tgt.fear = max(getattr(tgt, "fear", 0.0), _ra_dur)
+                tgt.cast = None
+                tgt.active_debuffs[name] = _ra_dur
+
     _db_abn = float(s.get("abnormalTime") or 0) * 1000.0
     for eff, attr, def_dur in (("Stun", "stun", 9000.0), ("Sleep", "sleep", 15000.0), ("Trance", "sleep", 15000.0), ("Root", "root", 15000.0), ("Silence", "silence", 15000.0),
                            ("Mute", "silence", 15000.0), ("PhysicalMute", "phys_silence", 15000.0),
@@ -328,7 +519,7 @@ def _apply(env, u, s, tgt):
             tgt.active_buffs.pop(name, None) if isinstance(tgt.active_buffs, dict) else None
             tgt.drafted_buffs = [b for b in getattr(tgt, "drafted_buffs", []) if b != name]
     # --- единый механизм баффов: навешиваем бафф на кастера u (или цель tgt для SELF) ---
-    is_damage_cat = s.get("category") in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain")
+    is_damage_cat = s.get("category") in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain") or bool(fx_names & {"PhysicalDamage", "MagicalDamage", "HpDrain", "FatalBlow", "EnergyDamage", "PhysicalDamageHpLink", "DeathLink", "CpDamPercent"})
     is_ctrl = bool(fx_names & {"Stun","Sleep","Root","Fear","Paralyze","Confuse","Mute","PhysicalMute","Anchor","Silence","Slow","Gloom","Cancel","Dispel","Unsummon","Debuff"})
     is_heal = bool(fx_names & {"Heal","HealPercent","RestoreHp"}) or "Heal" in name
     is_song_dance = s.get("targetType") == "PARTY" or "Song of " in name or "Dance of " in name
@@ -377,8 +568,13 @@ def _apply(env, u, s, tgt):
                     buff_owner.drafted_buffs = [b for b in getattr(buff_owner, "drafted_buffs", []) if b != old_name]
                     for stat, op, val in buff_owner.active_buff_mods.pop(old_name, []):
                         if op == "add":
-                            cur = getattr(buff_owner, stat, 0.0)
-                            setattr(buff_owner, stat, cur - val)
+                            if str(stat).startswith("trait:"):
+                                _tk = stat.split(":", 1)[1]
+                                _bt = getattr(buff_owner, "buff_traits", {})
+                                _bt[_tk] = max(0.0, _bt.get(_tk, 0.0) - val)
+                            else:
+                                cur = getattr(buff_owner, stat, 0.0)
+                                setattr(buff_owner, stat, cur - val)
                         elif op == "mul":
                             cur = getattr(buff_owner, stat, 1.0)
                             setattr(buff_owner, stat, cur / val if val != 0 else cur)
@@ -399,31 +595,42 @@ def _apply(env, u, s, tgt):
             buff_owner.active_buffs[bname] = dur_ms
             # применить стат-модификаторы из эффектов (если ещё не висел)
             mods = []
+            _blvl = int(s.get("level") or 1)
             for fx in (s.get("effects") or []):
                 if not isinstance(fx, dict):
                     continue
-                stat = fx.get("stat"); op = fx.get("op"); val = float(fx.get("value", 0.0) or 0.0)
-                if not stat:
-                    # вложенные форматы: {"add": {"stat": ..., "value": ...}} / {"mul": {"stat": ..., "value": ...}}
-                    for _nested_op, _nested_key in (("add", "add"), ("mul", "mul")):
-                        _nested = fx.get(_nested_key)
-                        if isinstance(_nested, dict):
-                            stat = _nested.get("stat")
-                            _v = _nested.get("value", 0.0)
-                            if isinstance(_v, (list, tuple)) and _v: _v = _v[-1]
-                            if not isinstance(_v, (int, float, str)): continue
-                            val = float(_v or 0.0)
-                            op = _nested_op
-                            break
-                if not stat or not op or val == 0:
+                if fx.get("name") == "MaxHp":
+                    _mhp_p = _resolve_power(fx.get("power")) or 20.0
+                    _mhp_add = buff_owner.max_hp * (_mhp_p / 100.0) if fx.get("type") == "PER" else _mhp_p
+                    buff_owner.max_hp += _mhp_add
+                    buff_owner.hp = min(buff_owner.max_hp, buff_owner.hp + _mhp_add)
+                    mods.append(("max_hp", "add", _mhp_add))
                     continue
-                if op == "add":
-                    cur = getattr(buff_owner, stat, 0.0)
-                    setattr(buff_owner, stat, cur + val)
-                elif op == "mul":
-                    cur = getattr(buff_owner, stat, 1.0)
-                    setattr(buff_owner, stat, cur * val)
-                mods.append((stat, op, val))
+                _bpairs = []
+                if fx.get("stat") and fx.get("op"):
+                    _bpairs.append((fx.get("op"), fx.get("stat"), fx.get("value", 0.0)))
+                for _nop in ("add", "mul", "sub"):
+                    _nd = fx.get(_nop)
+                    if isinstance(_nd, dict) and _nd.get("stat"):
+                        _bpairs.append((_nop, _nd.get("stat"), _nd.get("value", 0.0)))
+                for op, raw_st, raw_v in _bpairs:
+                    if isinstance(raw_v, dict):
+                        raw_v = raw_v.get("value", 0.0)
+                    if isinstance(raw_v, (list, tuple)):
+                        raw_v = raw_v[min(len(raw_v) - 1, max(0, _blvl - 1))] if raw_v else 0.0
+                    if not isinstance(raw_v, (int, float, str)):
+                        continue
+                    val = float(raw_v or 0.0)
+                    if val == 0:
+                        continue
+                    stat = _FULL_STAT_ALIAS.get(raw_st, raw_st)
+                    if op == "sub":
+                        op = "add"; val = -val
+                    if op == "add":
+                        setattr(buff_owner, stat, getattr(buff_owner, stat, 0.0) + val)
+                    elif op == "mul":
+                        setattr(buff_owner, stat, getattr(buff_owner, stat, 1.0) * val)
+                    mods.append((stat, op, val))
             buff_owner.active_buff_mods[bname] = mods
             if _old_bhp > 0 and buff_owner.max_hp != _old_bhp:
                 buff_owner.hp = min(buff_owner.max_hp, buff_owner.hp * buff_owner.max_hp / _old_bhp)
