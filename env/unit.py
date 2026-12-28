@@ -1,0 +1,153 @@
+import math
+from env.constants import OLY_CLASSES, COLS, R_COL
+
+class Unit:
+    def __init__(self, name, x, y):
+        cdata = None
+        for c in OLY_CLASSES.values():
+            if c["name"] == name:
+                cdata = c
+                break
+        if cdata is None:
+            raise ValueError("unknown class: %s" % name)
+        st = cdata["unbuffed_stats"]
+        self.name, self.x, self.y = name, x, y
+        self.archetype = cdata.get("archetype", "")
+        self.max_hp = float(st["HP"])
+        self.max_mp = float(st["MP"])
+        self.max_cp = float(st["CP"])
+        self.hp, self.mp, self.cp = self.max_hp, self.max_mp, self.max_cp
+        self.p_atk = float(st["PATK"])
+        self.m_atk = float(st["MATK"])
+        self.p_def = float(st["PDEF"])
+        self.m_def = float(st["MDEF"])
+        self.speed = float(st["MOVESP"])
+        self.atk_spd = float(st["PATKSPD"])
+        self.m_atk_spd = float(st["MATKSPD"])
+        self.base_atk_spd = self.atk_spd
+        self.base_m_atk_spd = self.m_atk_spd
+        wk = cdata.get("equipment", {}).get("weaponKind", "")
+        self.auto_range = 900.0 if wk == "BOW" else (80.0 if wk == "POLE" else 45.0)
+        self.skills = [dict(s) for s in cdata["skills"]]   # своя копия (тайминги пересчитываются после драфта)
+        # --- оружейно-несовместимые скиллы у Unit (Олимп 1x1) ---
+        cls_name = self.name
+        bow_classes = ("Sagittarius", "Moonlight Sentinel", "Ghost Sentinel")
+        polearm_classes = ("Dreadnought", "Titan")
+        polearm_names = {"Whirlwind", "Wild Sweep", "Howl", "Thunder Storm", "Shock Stomp", "Earthquake", "Provoke"}
+
+        def _weapon_has_bow(s):
+            for field in ("using", "weapon"):
+                v = s.get(field)
+                if isinstance(v, str) and "BOW" in v.upper():
+                    return True
+            return False
+
+        _kept = []
+        for _s in self.skills:
+            _sname = str(_s.get("name", ""))
+            is_bow = (_sname == "Stunning Shot") or _weapon_has_bow(_s)
+            is_pole = _sname in polearm_names
+            if is_bow and cls_name not in bow_classes:
+                continue  # лучковые скиллы (Stunning Shot и с BOW в using/weapon) только у лучников
+            if is_pole and cls_name not in polearm_classes:
+                continue  # скиллы пики только у Dreadnought/Titan
+            _kept.append(_s)
+        self.skills = _kept
+        # классы с Trance не используют обычный Sleep
+        if any(str(sk.get("name")) == "Trance" for sk in self.skills):
+            self.skills = [sk for sk in self.skills if str(sk.get("name")) != "Sleep"]
+        self.cd = [0.0] * len(self.skills)
+        self.auto_cd = 0.0
+        self.auto_cd_max = 1000.0
+        self.auto_attacking = False
+        self.atk_cd = 0.0
+        self.cast = None
+        self.target = None
+        self.stun = self.root = self.silence = self.phys_silence = self.ud = self.gloom = self.slow = self.tp = self.taunt = 0.0
+        self.fear = self.anchor = 0.0
+        self.mentalRes = 0.0
+        self.dash = self.ue = self.zealot = self.frenzy = self.angelic = self.mirage = 0.0
+        self.pet_hp = self.pet_cd = self.pet_x = self.pet_y = 0.0
+        self.pet_corpse = False
+        self.step_bonus = 0.0
+        self.active_buffs = {}       # {skill_name: remaining_ms}
+        self.active_buff_mods = {}   # {skill_name: [(stat, op, val), ...]} for rollback
+        self.active_debuffs = {}     # {skill_name: remaining_ms} антиспам повторного каста дебаффа
+        self.active_toggles = set()  # активированные тоггл-скиллы
+        self.active_cubics = set()
+        self.cubic_states = {}     # {skill_name: {cid, delay_ms, timer_ms, rem_ms, max_count, chance, power, c1, c2, c3, level}}
+        self.active_dots = []      # ???????? DoT ?? ???????: [{name, rem_ms, tick_ms, dmg}]
+        self.cubic_logs = []       # ??? ???????????? ??????? ??? ????-???? ? watch.py   # уже вызванные в бою кубики (запрет повторного призыва)
+        self.toggle_mods = {}        # {skill_name: [(stat, op, val), ...]} стат-модификаторы тогглов для отката
+        self.toggle_cd = {}          # {skill_name: remaining_ms} антиспам-пауза 3.0 сек на включение/выключение
+        self.charges = 0             # заряды для Тира/Глада (потолок 7)
+        self.pet_max_hp = self.pet_patk = self.pet_spd = self.pet_atk_cd = 0.0
+        self.facing = 0.0
+        self.rad = 24.0
+        self.cid = int(cdata.get("classId", cdata.get("class_id", 0)) or 0)
+        self.level = 80
+        self.base_hp_regen = float(cdata.get("baseHpRegen", 4.0))   # HP за 3000 мс
+        self.base_mp_regen = float(cdata.get("baseMpRegen", 3.0))   # MP за 3000 мс
+        self.base_cp_regen = float(cdata.get("baseCpRegen", 5.0))   # CP за 3000 мс
+        self.regen_timer = 0.0                                      # накопление до HP_REGENERATE_PERIOD
+        self.sitting = False                                        # флаг сидения (Relax и т.п.)
+        self._moving = False                                        # флаг движения в текущем тике
+        self.damage_dealt = 0.0
+        self.mp_spent = 0.0
+        self.healed = 0.0
+        self.skills_used = 0
+        self.drafted_buffs = []
+        self.alive = True
+        self.last_attacks = []   # последние до 4 автоатак (вкл. урон саммона)
+        self.last_heals = []     # последние до 4 хилов
+
+        # --- статы из unbuffed_stats для формул шансов (calcCrit/calcMCrit/calcAtkBreak/calcHitMiss/calcShldUse) ---
+        self.wit = float(st.get("WIT", 1))
+        self.dex = float(st.get("DEX", 1))
+        self.str = float(st.get("STR", 1))
+        self.men = float(st.get("MEN", 1))
+        self.accuracy = float(st.get("ACCURACY", 0))
+        self.evasion = float(st.get("EVASION", 0))
+        self.crit_rate = float(st.get("CRITRATE", st.get("crit_rate", 4.0))) * 10.0
+        if wk in ("SWORD", "DAGGER", "BOW", "FIST"):
+            self.crit_rate += 84.0
+        self.mcrit_rate = (1.05 ** (self.wit - 20.0)) * 80.0
+        self.shield_rate = float(st.get("SHIELD_RATE", 0))
+        self.shield_def = float(st.get("SHIELD_DEF", 0))
+        self.shield_defence_angle = float(st.get("SHIELD_DEFENCE_ANGLE", 0))
+        self.def_crit_rate = float(st.get("DEFENCE_CRITICAL_RATE", 0))
+        self.def_crit_rate_add = float(st.get("DEFENCE_CRITICAL_RATE_ADD", 0))
+        self.has_shield = bool(st.get("HAS_SHIELD", False))
+
+        # Cardinal (cid 97): исключаем чужой скилл Vampiric Touch, оставить олимпийские
+        # Augment: Prominence, Might of Heaven и Mana Burn.
+        if self.cid == 97:
+            self.skills = [s for s in self.skills if s.get("name") != "Vampiric Touch"]
+
+    def eff_p_def(self): return self.p_def + (1800.0 if self.ud > 0 else 0.0)
+    def eff_m_def(self): return (self.m_def + (1350.0 if self.ud > 0 else 0.0)) * (0.77 if self.gloom > 0 else 1.0)
+    def eff_speed(self): return self.speed * (1.30 if self.dash > 0 else 1.0) * (0.70 if self.slow > 0 else 1.0)
+    def dist(self, o): return math.hypot(self.x - o.x, self.y - o.y)
+
+    def los(self, o):
+        if o is not self and "Stealth" in getattr(o, "active_buffs", {}):
+            return False
+        x1, y1, x2, y2 = self.x, self.y, o.x, o.y
+        dx, dy = x2 - x1, y2 - y1
+        L2 = dx * dx + dy * dy
+        for cx, cy in COLS:
+            t = max(0.0, min(1.0, ((cx - x1) * dx + (cy - y1) * dy) / L2)) if L2 else 0.0
+            if math.hypot(x1 + t * dx - cx, y1 + t * dy - cy) < R_COL + 10.0: return False
+        return True
+
+    def best_atk_range(self):
+        best = float(self.auto_range)
+        for s in self.skills:
+            if s.get("category") not in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain"):
+                continue
+            r = float(s.get("range") or 0)
+            if r > best:
+                best = r
+        return best
+
+
