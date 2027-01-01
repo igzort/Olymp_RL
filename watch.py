@@ -4,7 +4,7 @@ os.chdir(os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 import pygame
 from arena_env import OlympArenaEnv, OLY_CLASSES, COLS, R_COL, R_A, ARENA_W, ARENA_H
-from env.formulas import _calc_regen
+from env.formulas import _calc_regen, _stat_bonus
 from sb3_contrib import MaskablePPO
 
 pygame.init()
@@ -104,16 +104,24 @@ def draw_stats_drawer(rect, u, border_col):
     st_raw = OLY_CLASSES.get(str(getattr(u, "cid", "")), {}).get("unbuffed_stats", {})
     s_str = int(getattr(u, "str", st_raw.get("STR", 0)))
     s_dex = int(getattr(u, "dex", st_raw.get("DEX", 0)))
-    s_con = int(st_raw.get("CON", 0))
-    s_int = int(st_raw.get("INT", 0))
+    s_con = int(getattr(u, "con", st_raw.get("CON", 0)))
+    s_int = int(getattr(u, "int", st_raw.get("INT", 0)))
     s_wit = int(getattr(u, "wit", st_raw.get("WIT", 0)))
     s_men = int(getattr(u, "men", st_raw.get("MEN", 0)))
 
-    sh_rate = int(getattr(u, "shield_rate", 0)) if getattr(u, "has_shield", False) else 0
+    sh_rate = (float(getattr(u, "shield_rate", 0.0)) * _stat_bonus(None, s_dex, "DEX")) if getattr(u, "has_shield", False) else 0.0
     sh_def = int(getattr(u, "shield_def", 0)) if getattr(u, "has_shield", False) else 0
+    _pt = getattr(u, "passive_traits", {}) or {}
+    _bt = getattr(u, "buff_traits", {}) or {}
+    _m_res = (1.0 - (1.0 - _pt.get("DERANGEMENT", 0.0) / 100.0) * (1.0 - _bt.get("DERANGEMENT", 0.0) / 100.0) * (1.0 - getattr(u, "mentalRes", 0.0) / 100.0)) * 100.0
+    _s_res = (1.0 - (1.0 - _pt.get("SHOCK", 0.0) / 100.0) * (1.0 - _bt.get("SHOCK", 0.0) / 100.0)) * 100.0
+    _cd_mult = float(getattr(u, "crit_dmg_mult", 1.0))
+    _cd_add = float(getattr(u, "crit_dmg_add", 0.0))
+    _vamp = float(getattr(u, "vampiric_pct", 0.0))
+    _refl = float(getattr(u, "reflect_pct", 0.0))
 
     left_rows = [
-        ("P.Atk", f"{u.p_atk:.0f}"),
+        ("P.Atk", f"{u.eff_p_atk():.0f}"),
         ("M.Atk", f"{u.m_atk:.0f}"),
         ("P.Def", f"{u.eff_p_def():.0f}"),
         ("M.Def", f"{u.eff_m_def():.0f}"),
@@ -121,18 +129,21 @@ def draw_stats_drawer(rect, u, border_col):
         ("Cast.Spd", f"{u.m_atk_spd:.0f}"),
         ("Speed", f"{u.eff_speed():.0f}"),
         ("Range", f"{u.auto_range:.0f}"),
-        ("Crit.Rate", f"{getattr(u, 'crit_rate', 0.0):.0f}"),
+        ("Crit.Rate", f"{min(500.0, getattr(u, 'crit_rate', 0.0)):.0f}"),
+        ("Crit.Dmg", f"x{_cd_mult:.2f} +{_cd_add:.0f}"),
+        ("Vamp/Refl", f"{_vamp:.0f}% / {_refl:.0f}%"),
     ]
     right_rows = [
-        ("M.Crit", f"{getattr(u, 'mcrit_rate', 0.0):.0f}"),
+        ("M.Crit", f"{getattr(u, 'mcrit_rate', 0.0) / 10.0:.1f}%"),
         ("Accuracy", f"{getattr(u, 'accuracy', 0.0):.0f}"),
-        ("Evasion", f"{getattr(u, 'evasion', 0.0):.0f}"),
-        ("Shld.Rate", f"{sh_rate}%" if sh_rate > 0 else "-"),
+        ("Evasion", f"{u.eff_evasion():.0f}"),
+        ("Shld.Rate", f"{sh_rate:.0f}%" if sh_rate > 0 else "-"),
         ("Shld.Def", f"{sh_def}" if sh_def > 0 else "-"),
-        ("Mental Res", f"{getattr(u, 'mentalRes', 0.0):.0f}%"),
+        ("Mental Res", f"{_m_res:.0f}%"),
+        ("Stun Res", f"{_s_res:.0f}%"),
         ("STR/DEX/CON", f"{s_str}/{s_dex}/{s_con}"),
         ("INT/WIT/MEN", f"{s_int}/{s_wit}/{s_men}"),
-        ("Regen H/M/C", f"{_calc_regen(None, u, 'HP'):.1f}/{_calc_regen(None, u, 'MP'):.1f}/{_calc_regen(None, u, 'CP'):.1f}"),
+        ("Regen H/M/C", f"{_calc_regen(None, u, 'HP') / 3.0:.1f}/{_calc_regen(None, u, 'MP') / 3.0:.1f}/{_calc_regen(None, u, 'CP') / 3.0:.1f}"),
     ]
 
     col_w = (rect.w - 24) // 2
@@ -299,10 +310,10 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
         pet = getattr(u, "pet", None)
         pet_buffs = getattr(pet, "active_buffs", None) if pet is not None else None
         if pet_buffs is None:
-            pet_buffs = getattr(u, "active_buffs", {})
+            pet_buffs = {}
         pet_debuffs = getattr(pet, "active_debuffs", None) if pet is not None else None
         if pet_debuffs is None:
-            pet_debuffs = getattr(u, "active_debuffs", {})
+            pet_debuffs = {}
         peff = []
         for nm, rem_ms in pet_buffs.items():
             if rem_ms <= 0:
@@ -388,7 +399,13 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
         for entry in names[-10:]:
             nm = entry[0] if isinstance(entry, (list, tuple)) else entry
             dmg = entry[1] if isinstance(entry, (list, tuple)) and len(entry) > 1 else None
-            if dmg and dmg > 0:
+            outc = entry[2] if isinstance(entry, (list, tuple)) and len(entry) > 2 else None
+            if outc == "fail":
+                text(f"  {nm} (fail)", yy, small, (235, 85, 85)); yy += 15
+            elif outc == "ok":
+                lbl = f"  {nm} (-{dmg})" if (dmg and dmg > 0) else f"  {nm}"
+                text(lbl, yy, small, (90, 225, 110)); yy += 15
+            elif dmg and dmg > 0:
                 text(f"  {nm} (-{dmg})", yy, small, (220, 220, 220)); yy += 15
             else:
                 text(f"  {nm}", yy, small, (220, 220, 220)); yy += 15
@@ -399,6 +416,7 @@ def draw_panel(x0, u, other, color, wins, timer_left, t_ms, hover_sink=None, env
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default="olymp_bot.zip")
+    ap.add_argument("--classes", default="")
     args = ap.parse_args()
 
     env = OlympArenaEnv(seed=3)
@@ -409,12 +427,18 @@ def main():
     try:
         model = MaskablePPO.load(args.model)
         env.opp_model = model
+        pygame.display.set_caption(f"Olymp Arena - {args.model}")
         print(f"Модель {args.model} загружена.")
     except Exception as e:
         print(f"Не удалось загрузить {args.model} ({e}); использую случайные валидные действия.")
 
     from arena_env import OLY_CLASSES
-    class_choices = [None] + sorted(c["name"] for c in OLY_CLASSES.values())
+    all_class_names = sorted(c["name"] for c in OLY_CLASSES.values())
+    allowed_classes = [x.strip() for x in args.classes.split(",") if x.strip() in all_class_names]
+    if allowed_classes:
+        class_choices = [None] + sorted(allowed_classes)
+    else:
+        class_choices = [None] + all_class_names
     sel_a = None
     sel_e = None
     open_menu = None
@@ -427,13 +451,39 @@ def main():
     show_stats_e = False
     btn_stats_a_rect = pygame.Rect(198, 28, 66, 20)
     btn_stats_e_rect = pygame.Rect(W - 264, 28, 66, 20)
-    drawer_a_rect = pygame.Rect(272, 6, 386, 232)
-    drawer_e_rect = pygame.Rect(662, 6, 386, 232)
+    drawer_a_rect = pygame.Rect(272, 6, 386, 274)
+    drawer_e_rect = pygame.Rect(662, 6, 386, 274)
+
+    def _pick_pair():
+        if len(allowed_classes) == 2 and sel_a is None and sel_e is None:
+            if env.rng.random() < 0.5:
+                return allowed_classes[0], allowed_classes[1]
+            return allowed_classes[1], allowed_classes[0]
+        fa = sel_a if sel_a is not None else (env.rng.choice(allowed_classes) if allowed_classes else None)
+        fe = sel_e if sel_e is not None else (env.rng.choice(allowed_classes) if allowed_classes else None)
+        return fa, fe
+
+    _loaded_model_path = None
+    _class_model_map = {
+        "Phoenix Knight": os.path.join("models_1x1", "pal", "olymp_bot.zip"),
+        "Soultaker": os.path.join("models_1x1", "necro", "olymp_bot.zip"),
+    }
+
+    def _sync_class_model(cls_name):
+        nonlocal model, _loaded_model_path
+        mp = _class_model_map.get(cls_name)
+        if mp and os.path.exists(mp) and mp != _loaded_model_path and MaskablePPO is not None:
+            try:
+                model = MaskablePPO.load(mp, device="cpu")
+                _loaded_model_path = mp
+                pygame.display.set_caption(f"Olymp Arena - {mp}")
+            except Exception as ex:
+                print(f"Model switch error ({mp}): {ex}")
 
     def restart_match(unpause=False):
         nonlocal obs, paused, term, trunc, info
-        env.fixed_a = sel_a
-        env.fixed_e = sel_e
+        env.fixed_a, env.fixed_e = _pick_pair()
+        _sync_class_model(env.fixed_a)
         RECENT_SKILLS.clear()
         PREV_STATE.clear()
         obs, _ = env.reset()
@@ -443,12 +493,16 @@ def main():
         if unpause:
             paused = False
 
+    env.fixed_a, env.fixed_e = _pick_pair()
+    _sync_class_model(env.fixed_a)
     obs, _ = env.reset()
     clock = pygame.time.Clock()
     hover_sink = []
     running = True
     paused = False
     speed_mult = 1
+    det_mode = True
+    btn_det_rect = pygame.Rect(510, 64, 145, 22)
 
     agent_wins = 0
     enemy_wins = 0
@@ -465,6 +519,8 @@ def main():
                 paused = not paused
             if ev.type == pygame.KEYDOWN and ev.key == pygame.K_TAB:
                 speed_mult = 3 if speed_mult == 1 else 1
+            if ev.type == pygame.KEYDOWN and ev.key == pygame.K_d:
+                det_mode = not det_mode
             if ev.type == pygame.KEYDOWN and (ev.key == pygame.K_BACKQUOTE or getattr(ev, "unicode", "") in ("?", "?", "`", "~")):
                 RECENT_SKILLS.clear()
                 PREV_STATE.clear()
@@ -513,11 +569,13 @@ def main():
                         paused = not paused
                     elif btn_speed_rect.collidepoint((mx, my)):
                         speed_mult = 3 if speed_mult == 1 else 1
+                    elif btn_det_rect.collidepoint((mx, my)):
+                        det_mode = not det_mode
 
         masks = env.action_masks()
         if model is not None:
             try:
-                action, _ = model.predict(obs, action_masks=masks, deterministic=True)
+                action, _ = model.predict(obs, action_masks=masks, deterministic=det_mode)
             except Exception:
                 valid = np.nonzero(masks)[0]
                 action = int(np.random.choice(valid)) if valid.size else 0
@@ -566,12 +624,16 @@ def main():
                 fx_n = {fx.get("name") for fx in (sk_obj.get("effects") or []) if isinstance(fx, dict)}
                 is_atk_sk = sk_obj.get("category") in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain") or bool(fx_n & {"PhysicalDamage", "MagicalDamage", "HpDrain", "FatalBlow"})
                 PREV_DMG[key] = dmg_dealt if is_atk_sk else None
-                names.append([cname, 0])
+                uu.last_skill_outcome = None
+                names.append([cname, 0, None])
             if prev is not None and prev[0] is not None and cast is None:
                 if PREV_DMG.get(key) is not None:
                     delta = int(round(dmg_dealt - PREV_DMG[key]))
                     if delta > 0 and names:
                         names[-1][1] = delta
+                outc = getattr(uu, "last_skill_outcome", None)
+                if outc and names:
+                    names[-1][2] = outc
                 PREV_DMG[key] = None
             PREV_STATE[key] = (cast, list(cd))
             if len(names) > 10:
@@ -647,6 +709,12 @@ def main():
         screen.blit(t_speed, (btn_speed_rect.x + 6, btn_speed_rect.y + 3))
 
         pygame.draw.rect(screen, (50, 110, 60) if not btn_start_rect.collidepoint(mx, my) else (75, 155, 85), btn_start_rect)
+        det_bg = (45, 95, 145) if det_mode else (130, 75, 45)
+        det_hl = (65, 125, 185) if det_mode else (165, 95, 60)
+        pygame.draw.rect(screen, det_bg if not btn_det_rect.collidepoint(mx, my) else det_hl, btn_det_rect)
+        pygame.draw.rect(screen, (190, 220, 255) if det_mode else (255, 200, 160), btn_det_rect, 2)
+        screen.blit(font.render(f"[DET: {'ON' if det_mode else 'OFF'}] (D)", True, (240, 245, 255)), (btn_det_rect.x + 8, btn_det_rect.y + 3))
+
         pygame.draw.rect(screen, (150, 240, 160), btn_start_rect, 2)
         screen.blit(font.render("[Старт]", True, (240, 255, 240)), (btn_start_rect.x + 12, btn_start_rect.y + 3))
 

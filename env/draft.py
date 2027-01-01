@@ -21,7 +21,7 @@ def draft_pick(env, u):
         uname = getattr(u, "name", "")
 
         if uname == "Cardinal":
-            want = ["1085", "1059", "1048", "1078", def_id, "3153", "3141"]
+            want = ["1085", "1059", "1048", "1078", def_id]
         elif uname == "Eva's Saint":
             want = ["1085", "1059", "1036", "1048", "1045"]
         elif uname == "Shillien Saint":
@@ -29,15 +29,17 @@ def draft_pick(env, u):
         elif uname == "Hierophant":
             want = ["1059", "1085", "1036", "1045", "1040"]
         elif uname in ("Archmage", "Soultaker", "Mystic Muse", "Storm Screamer"):
-            want = ["1085", "1059", "1204", "1045", def_id, "3153"]
+            want = ["1085", "1059", "1204", "1048", def_id]
         elif uname in ("Dominator", "Doomcryer", "Arcana Lord", "Elemental Master", "Spectral Master"):
-            want = ["1085", "1059", "1204", "1036", "1040", "3141", "3153", "3140"]
+            want = ["1085", "1059", "1204", "1036", "1040"]
         elif uname == "Spectral Dancer":
-            want = ["1204", "1086", def_id, "1242", "1240", "3141", "3153", "3140"]
+            want = ["1204", "1086", def_id, "1242", "1240"]
         elif uname == "Sword Muse":
-            want = ["1204", "1086", def_id, "1242", "1085", "3141", "3153", "3140"]
+            want = ["1204", "1086", def_id, "1242", "1085"]
+        elif uname in ("Adventurer", "Wind Rider", "Ghost Hunter"):
+            want = ["1242", "1086", "1204", "1068", "1048"]
         else:
-            want = ["1242", "1086", "1204", "1068", def_id, "3141", "3153", "3140"]
+            want = ["1242", "1086", "1204", "1068", def_id]
 
         id_to_idx = {str(bid): idx for idx, bid in enumerate(BUFF_IDS)}
         for bid in want:

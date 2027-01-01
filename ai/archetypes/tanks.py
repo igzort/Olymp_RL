@@ -2,6 +2,18 @@ def choose_tank_action(u, e, mask, d, dx, dy, now, enemy_ctrl, move_dir, ret):
     edebs = getattr(e, "active_debuffs", {})
     last_d = getattr(u, "_last_d", d)
     is_fleeing = (d > last_d + 2.5)
+    # 0. Limit / Emergency self-buffs: Touch of Life at HP <= 45%, Angelic Icon at HP <= 30%
+    if getattr(u, "target", None) != "ENEMY":
+        u.target = "ENEMY"
+    if u.hp <= u.max_hp * 0.45 and "Touch of Life" not in getattr(u, "active_buffs", {}) and getattr(u, "silence", 0.0) <= 0:
+        for i, s in enumerate(u.skills):
+            if str(s.get("name", "")) == "Touch of Life" and u.cd[i] <= 0 and u.hp > float(s.get("hpConsume") or 0.0) + 100.0:
+                u.target = "SELF"
+                return ret(10 + i)
+    if u.hp <= u.max_hp * 1.00:
+        for i, s in enumerate(u.skills):
+            if mask[10 + i] and str(s.get("name", "")) == "Angelic Icon":
+                return ret(10 + i)
     # 1. Aggression only: interrupt enemy self/pet cast without wasting MP on Aura of Hate
     if getattr(e, "target", None) in ("SELF", "PET") and getattr(e, "cast", None) is not None and getattr(e, "taunt", 0.0) <= 0 and d <= 600.0 and u.los(e):
         for i, s in enumerate(u.skills):

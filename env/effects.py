@@ -14,12 +14,68 @@ _FULL_STAT_ALIAS = {
     "absorbDam": "vampiric_pct", "reflectDam": "reflect_pct",
     "healEffect": "heal_effect_mult", "pSkillEvas": "p_skill_evas",
     "regHp": "reg_hp_add", "regMp": "reg_mp_add",
-    "mentalRes": "mentalRes", "debuffVuln": "mentalRes", "cancelVuln": "mentalRes",
-    "blowRate": "blow_rate_mult", "transDam": "transfer_pain_pct",
+    "mentalRes": "mentalRes", "fireRes": "fireRes", "waterRes": "waterRes", "windRes": "windRes", "earthRes": "earthRes", "holyRes": "holyRes", "darkRes": "darkRes", "cancel": "attack_cancel", "debuffVuln": "debuff_res", "cancelVuln": "cancel_res",
+    "blowRate": "blow_rate_mult", "skillCriticalProbability": "skill_critical_probability", "skillCritical": "skill_critical", "transDam": "transfer_pain_pct",
     "debuffImmunity": "debuff_immunity",
 }
 
+def _remove_buff_with_mods(unit, bname):
+    unit.active_buffs.pop(bname, None)
+    if hasattr(unit, "drafted_buffs") and isinstance(unit.drafted_buffs, list):
+        unit.drafted_buffs = [b for b in unit.drafted_buffs if b != bname]
+    abn_map = getattr(unit, "_buff_abn_map", None)
+    if isinstance(abn_map, dict):
+        abn_map.pop(bname, None)
+    abn_lvl_map = getattr(unit, "_buff_abn_lvl_map", None)
+    if isinstance(abn_lvl_map, dict):
+        abn_lvl_map.pop(bname, None)
+    for stat, op, val in (getattr(unit, "active_buff_mods", {}) or {}).pop(bname, []):
+        if op == "add":
+            if str(stat).startswith("trait:"):
+                tk = stat.split(":", 1)[1]
+                bt = getattr(unit, "buff_traits", {})
+                bt[tk] = max(0.0, bt.get(tk, 0.0) - val)
+            else:
+                setattr(unit, stat, getattr(unit, stat, 0.0) - val)
+        elif op == "mul" and val != 0:
+            setattr(unit, stat, getattr(unit, stat, 1.0) / val)
+
+
+def _check_and_replace_abnormal(unit, bname, ab_type, ab_lvl):
+    if not ab_type or ab_type in ("NONE", "BUFF", "SONG_OF_EARTH", "DANCE_OF_FIRE"):
+        return True
+    if not hasattr(unit, "_buff_abn_map") or unit._buff_abn_map is None:
+        unit._buff_abn_map = {}
+    if not hasattr(unit, "_buff_abn_lvl_map") or unit._buff_abn_lvl_map is None:
+        unit._buff_abn_lvl_map = {}
+    new_lvl = int(ab_lvl or 0)
+    for old_name in list(unit.active_buffs.keys()):
+        if old_name == bname:
+            old_lvl = int(unit._buff_abn_lvl_map.get(old_name, 0) or 0)
+            if old_lvl > new_lvl:
+                return False
+            if old_lvl < new_lvl:
+                _remove_buff_with_mods(unit, old_name)
+            continue
+        old_type = unit._buff_abn_map.get(old_name, "")
+        old_lvl = int(unit._buff_abn_lvl_map.get(old_name, 0) or 0)
+        if not old_type:
+            for cand in list(unit.skills or []) + list(OLY_BUFF_POOL.values()):
+                if cand.get("name") == old_name and cand.get("abnormalType"):
+                    old_type = cand.get("abnormalType", "")
+                    old_lvl = int(cand.get("abnormalLevel") or cand.get("level") or 0)
+                    break
+        if old_type == ab_type:
+            if old_lvl > new_lvl:
+                return False
+            _remove_buff_with_mods(unit, old_name)
+    unit._buff_abn_map[bname] = ab_type
+    unit._buff_abn_lvl_map[bname] = new_lvl
+    return True
+
+
 def _apply(env, u, s, tgt):
+    _sk_outcome = None
     fxs = s["effects"] or []
     fx_names = {fx.get("name") for fx in fxs if isinstance(fx, dict)}
     fx_names |= {str(fx) for fx in fxs if not isinstance(fx, dict)}
@@ -172,7 +228,11 @@ def _apply(env, u, s, tgt):
                         continue
                     stat = _FULL_STAT_ALIAS.get(raw_st, raw_st)
                     if op == "sub":
-                        op = "add"; val = -val
+                        op = "add"
+                        if raw_st not in ("debuffVuln", "cancelVuln"):
+                            val = -val
+                    elif op == "add" and raw_st in ("debuffVuln", "cancelVuln"):
+                        val = -val
                     if op == "add":
                         setattr(u, stat, getattr(u, stat, 0.0) + val)
                     elif op == "mul":
@@ -205,6 +265,11 @@ def _apply(env, u, s, tgt):
     power = _resolve_power(s.get("power"))
     if s.get("category") in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain") and power <= 0:
         power = max(power, 50.0 + u.level * 0.5)
+    if name in ("Corpse Burst", "Corpse Life Drain"):
+        if getattr(u, "pet_corpse", False):
+            u.pet_corpse = False
+        elif getattr(tgt, "pet_corpse", False):
+            tgt.pet_corpse = False
     if "Summon" in fx_names and s.get("summon"):
         sm = s["summon"]
         u.pet_max_hp = float(sm.get("hp", 3500))
@@ -228,11 +293,18 @@ def _apply(env, u, s, tgt):
     is_servitor_heal = "Servitor" in name and ("Heal" in fx_names or "HealPercent" in fx_names or "RestoreHp" in fx_names or s.get("category") == "Heal")
     if is_servitor_heal and u.pet_hp > 0:
         heal = _resolve_power(s.get("power"))
+        if name == "Servitor Heal" and heal is not None and heal < 936.0:
+            heal = 936.0
         if heal and heal > 0:
             if s.get("category") == "HealPercent" or "HealPercent" in fx_names or "RestoreHp" in fx_names:
                 heal = u.pet_max_hp * (heal / 100.0)
+            else:
+                heal += math.sqrt(max(float(u.m_atk), 1.0) * 16.0)
+            heal *= float(getattr(u, "heal_effect_mult", 1.0))
             u.pet_hp = min(getattr(u, "pet_max_hp", 3500.0), u.pet_hp + heal)
             u.healed += heal
+            u.last_heals.append(f"{name} (+{int(heal)})")
+            u.last_heals = u.last_heals[-4:]
     elif "Heal" in fx_names or "HealPercent" in fx_names or "RestoreHp" in fx_names or s.get("category") == "Heal":
         heal = _resolve_power(s.get("power"))
         if heal and heal > 0:
@@ -309,23 +381,47 @@ def _apply(env, u, s, tgt):
                 for _k in [k for k in _d_tgt.active_debuffs if "Stun" in k or "Shock" in k or "Bash" in k or "Slam" in k]:
                     _d_tgt.active_debuffs.pop(_k, None)
         elif _fn == "DispelByCategory" and fx.get("slot") == "debuff":
-            for _da in ("stun", "sleep", "paralyze", "root", "silence", "phys_silence", "fear", "anchor", "slow", "gloom", "taunt"):
-                setattr(tgt, _da, 0.0)
-            tgt.active_dots = []
-            tgt.active_debuffs.clear()
-        elif _fn in ("DispelRandom", "DispelBySlotProbability") and tgt is not u and tgt.ud <= 0:
-            _d_max = int(fx.get("max") or 3)
-            _d_rate = int(s.get("activateRate") or 40)
+            if tgt is u:
+                _clear_attrs = ("root", "slow", "gloom", "taunt")
+                _cc_keep = ("Stun", "Shock", "Bash", "Slam", "Sleep", "Trance", "Silence", "Mute", "Fear", "Anchor", "Lightning", "Medusa", "Doom")
+                for _da in _clear_attrs:
+                    setattr(tgt, _da, 0.0)
+                tgt.active_dots = []
+                for _dk in [k for k in list(tgt.active_debuffs.keys()) if not any(w in k for w in _cc_keep)]:
+                    tgt.active_debuffs.pop(_dk, None)
+            else:
+                for _da in ("stun", "sleep", "paralyze", "root", "silence", "phys_silence", "fear", "anchor", "slow", "gloom", "taunt"):
+                    setattr(tgt, _da, 0.0)
+                tgt.active_dots = []
+                tgt.active_debuffs.clear()
+        elif _fn == "DispelBySlotProbability" and tgt is not u and tgt.ud <= 0:
+            _slots = {sl.strip() for sl in str(fx.get("dispel") or "").split(";") if sl.strip()}
+            _d_rate = float(fx.get("rate") or fx.get("chance") or s.get("activateRate") or 40)
+            _cv = float(getattr(tgt, "cancel_vuln", 0.0) or 0.0)
+            _prob = max(0.01, min(0.95, (_d_rate / 100.0) * (1.0 + _cv / 100.0)))
+            _abn_map = getattr(tgt, "_buff_abn_map", {}) or {}
+            _to_strip = [bn for bn in list(tgt.active_buffs.keys()) if _abn_map.get(bn) in _slots]
+            _stripped_any = False
+            for _cn in _to_strip:
+                if env.rng.random() < _prob:
+                    _remove_buff_with_mods(tgt, _cn)
+                    _stripped_any = True
+            if _stripped_any:
+                _sk_outcome = "ok"
+        elif _fn == "DispelRandom" and tgt is not u and tgt.ud <= 0:
+            _d_max = int(fx.get("max") or 5)
+            _d_rate = int(fx.get("chance") or s.get("activateRate") or 50)
             _canceled = env._calc_cancel_effects(u, tgt, s, "buff", _d_rate, _d_max)
+            if _canceled:
+                _sk_outcome = "ok"
             for _cn in _canceled:
-                if isinstance(tgt.active_buffs, dict):
-                    tgt.active_buffs.pop(_cn, None)
-                tgt.drafted_buffs = [b for b in getattr(tgt, "drafted_buffs", []) if b != _cn]
+                _remove_buff_with_mods(tgt, _cn)
 
     if s.get("category") == "Blow":
         if not env._calc_blow_success(u, tgt, s):
-            pass  # блоу промахнулся (calcBlowSuccess)
+            _sk_outcome = "fail"
         else:
+            _sk_outcome = "ok"
             p_atk = u.p_atk
             ss_boost = 2.0 if s.get("ss", True) is not False else 1.0
             _vs_bonus = 600.0 if "Vicious Stance" in getattr(u, "active_toggles", set()) else 0.0
@@ -343,7 +439,8 @@ def _apply(env, u, s, tgt):
             crit_vuln_mod = getattr(tgt, "crit_dmg_vuln", 1.0)
             proximity = 1.2 if ang > math.pi else (1.0 if ang < math.pi / 2 else 1.1)
             pvp_bonus = 1.0
-            dmg = (base_mod * crit_mod * crit_mod_pos * crit_vuln_mod * proximity * pvp_bonus)
+            _crit_add_mod = (float(getattr(u, 'crit_dmg_add', 0.0)) * 6.1 * 77.0) / max(float(tgt.eff_p_def()), 1.0)
+            dmg = (base_mod * crit_mod * crit_mod_pos * crit_vuln_mod * proximity * pvp_bonus) + _crit_add_mod
             dmg *= getattr(u, "weapon_trait_mod", 1.0)
             dmg *= getattr(u, "general_trait_mod", 1.0)
             dmg *= getattr(u, "attribute_mod", 1.0)
@@ -382,7 +479,32 @@ def _apply(env, u, s, tgt):
                 m_def = tgt.eff_m_def()
                 bss = bool(s.get("bss"))
                 m_atk *= 4.0
-                dmg = (91.0 * math.sqrt(m_atk) / m_def) * power * mult * atk_boost
+                _el = None
+                _nl = name.lower()
+                if any(k in _nl for k in ("fire", "prominence", "inferno", "blaze", "flame")):
+                    _el = "FIRE"
+                elif any(k in _nl for k in ("water", "hydro", "frost", "ice", "aqua", "blizzard")):
+                    _el = "WATER"
+                elif any(k in _nl for k in ("wind", "hurricane", "twister", "demon wind")):
+                    _el = "WIND"
+                elif any(k in _nl for k in ("dark", "death", "vampiric", "shadow", "corpse")):
+                    _el = "DARK"
+                elif any(k in _nl for k in ("light", "solar", "holy")):
+                    _el = "HOLY"
+                elif "earth" in _nl:
+                    _el = "EARTH"
+                _attr_mod = 1.0
+                if _el is not None:
+                    _ub = getattr(u, "active_buffs", {}) or {}
+                    _att_val = 20.0 if ((_el == "FIRE" and "Seed of Fire" in _ub) or (_el == "WATER" and "Seed of Water" in _ub) or (_el == "WIND" and "Seed of Wind" in _ub)) else 0.0
+                    _res_attr = {"FIRE": "fireRes", "WATER": "waterRes", "WIND": "windRes", "EARTH": "earthRes", "HOLY": "holyRes", "DARK": "darkRes"}[_el]
+                    _def_val = float(getattr(tgt, _res_attr, 0.0))
+                    _diff = _att_val - _def_val
+                    if _diff > 0:
+                        _attr_mod = min(1.25, 1.025 + math.sqrt((_diff ** 3) / 2.0) * 0.0001)
+                    elif _diff < 0:
+                        _attr_mod = max(0.75, 0.975 - math.sqrt((abs(_diff) ** 3) / 2.0) * 0.0001)
+                dmg = (91.0 * math.sqrt(m_atk) / m_def) * power * mult * atk_boost * _attr_mod
                 m_rate = float(getattr(u, "mcrit_rate", 0.0))
                 mcrit = env._calc_mcrit(m_rate)
                 if mcrit:
@@ -413,9 +535,19 @@ def _apply(env, u, s, tgt):
                     env._hit(tgt, u, dmg)
     if "Gloom" in fx_names or "Surrender" in fx_names: tgt.gloom = 15000.0
     # срыв каста цели: Bluff / Switch / Trick (шанс 0.65)
-    if ("Bluff" in fx_names or "Switch" in fx_names or "Trick" in fx_names or "TargetCancel" in fx_names):
-        _is_script_u = (u is getattr(env, "enemy", None) and not getattr(env, "use_self_play", False))
-        if _is_script_u or "Bluff" in fx_names or env.rng.random() < 0.70:
+    if ("Bluff" in fx_names or "Switch" in fx_names or "Trick" in fx_names or "TargetCancel" in fx_names) and tgt is not u and tgt.ud <= 0:
+        _tc_rate = 60.0 if "Bluff" in fx_names else 40.0
+        for _fx_tc in fxs:
+            if isinstance(_fx_tc, dict) and _fx_tc.get("name") in ("TargetCancel", "Bluff", "Switch", "Trick"):
+                _ch_v = _fx_tc.get("chance")
+                if isinstance(_ch_v, (list, tuple)) and _ch_v:
+                    _tc_rate = float(_ch_v[-1])
+                elif isinstance(_ch_v, (int, float)):
+                    _tc_rate = float(_ch_v)
+        _tc_s = dict(s)
+        _tc_s["activateRate"] = _tc_rate
+        if env._calc_effect_success(u, tgt, _tc_s):
+            _sk_outcome = "ok"
             tgt.cast = None
             tgt.target = None
             tgt.auto_attacking = False
@@ -508,7 +640,7 @@ def _apply(env, u, s, tgt):
                 tgt.active_debuffs[name] = 3000.0
         elif isinstance(fx, dict) and fx.get("name") == "RunAway" and tgt is not u and tgt.ud <= 0:
             _ra_s = dict(s)
-            _ra_s["activateRate"] = _ra_s.get("activateRate") or 40
+            _ra_s["activateRate"] = _ra_s.get("activateRate") or fx.get("chance") or 20
             if env._calc_effect_success(u, tgt, _ra_s):
                 _ra_dur = float(s.get("abnormalTime") or 10) * 1000.0
                 tgt.fear = max(getattr(tgt, "fear", 0.0), _ra_dur)
@@ -517,10 +649,18 @@ def _apply(env, u, s, tgt):
 
     _db_abn = float(s.get("abnormalTime") or 0) * 1000.0
     # --- General stat Debuff handler (Hex, Power Break, Judgment, Tribunal, Wind Shackle, etc.) ---
-    if "Debuff" in fx_names and tgt is not u and not ud_blocked and float(getattr(tgt, "debuff_immunity", 0.0)) <= 0:
+    _has_stat_debuff = ("Debuff" in fx_names) or (
+        ("ManaDamOverTime" in fx_names or "DamOverTime" in fx_names)
+        and any(isinstance(_fx, dict) and any(_op in _fx for _op in ("add", "mul", "sub")) for _fx in fxs)
+    )
+    if _has_stat_debuff and tgt is not u and not ud_blocked and float(getattr(tgt, "debuff_immunity", 0.0)) <= 0:
         _db_s = dict(s)
-        _db_s["activateRate"] = _db_s.get("activateRate") or 60
-        if env._calc_effect_success(u, tgt, _db_s):
+        _db_s["activateRate"] = _db_s.get("activateRate") or (80 if "Vortex" in name else 60)
+        if not env._calc_effect_success(u, tgt, _db_s):
+            if _sk_outcome is None:
+                _sk_outcome = "fail"
+        else:
+            _sk_outcome = "ok"
             _db_dur = _db_abn if _db_abn > 0 else 15000.0
             _dlvl = int(s.get("level") or 1)
             if not hasattr(tgt, "active_debuff_mods") or tgt.active_debuff_mods is None:
@@ -560,8 +700,11 @@ def _apply(env, u, s, tgt):
                     elif op == "mul":
                         setattr(tgt, stat, getattr(tgt, stat, 1.0) * val)
                     _dmods.append((stat, op, val))
+            _was_active = tgt.active_debuffs.get(name, 0.0) > 1500.0
             tgt.active_debuff_mods[name] = _dmods
             tgt.active_debuffs[name] = _db_dur
+            if name == "Curse of Abyss" and not _was_active:
+                u.step_bonus += 0.50
 
     for eff, attr, def_dur in (("Stun", "stun", 9000.0), ("Sleep", "sleep", 15000.0), ("Trance", "sleep", 15000.0), ("Root", "root", 15000.0), ("Silence", "silence", 15000.0),
                            ("Mute", "silence", 15000.0), ("PhysicalMute", "phys_silence", 15000.0),
@@ -572,11 +715,16 @@ def _apply(env, u, s, tgt):
             default_rate = 80 if name == "Trance" else (60 if name == "Song of Silence" else 30)
             eff_s["activateRate"] = eff_s.get("activateRate") or default_rate
             if not env._calc_effect_success(u, tgt, eff_s):
+                if _sk_outcome is None:
+                    _sk_outcome = "fail"
                 continue
             if eff in ("Root", "Fear", "Silence", "Mute", "PhysicalMute", "Sleep", "Trance"):
                 resist = min(0.95, max(0.0, tgt.mentalRes / 100.0))
                 if env.rng.random() < resist:
+                    if _sk_outcome is None:
+                        _sk_outcome = "fail"
                     continue  # mentalRes блокирует
+            _sk_outcome = "ok"
             setattr(tgt, attr, dur)
             tgt.active_debuffs[name] = dur
             if eff in ("Stun", "Sleep", "Fear", "Anchor", "Paralyze"):
@@ -589,18 +737,52 @@ def _apply(env, u, s, tgt):
     if "Angelic Icon" in fx_names: u.angelic = 5000.0
     if name == "Mirage": u.mirage = 60000.0
     # снять баффы с врага: Cancel / Steal Divinity / Warrior Bane / Mage Bane (calcCancelEffects)
-    if "Cancel" in fx_names or "Steal Divinity" in fx_names or "Warrior Bane" in fx_names or "Mage Bane" in fx_names:
-        cancel_rate = int(s.get("activateRate", 30) or 30)
-        canceled = env._calc_cancel_effects(u, tgt, s, "buff", cancel_rate, 3)
-        for name in canceled:
-            tgt.active_buffs.pop(name, None) if isinstance(tgt.active_buffs, dict) else None
-            tgt.drafted_buffs = [b for b in getattr(tgt, "drafted_buffs", []) if b != name]
+    if "Cancel" in fx_names or "Steal Divinity" in fx_names or "Warrior Bane" in fx_names or "Mage Bane" in fx_names or "DispelBySlotProbability" in fx_names:
+        if "Warrior Bane" in fx_names or "Warrior Bane" in name:
+            _bane_targets = {"Haste", "Wind Walk", "Berserker Spirit"}
+            canceled = []
+            for _bn in list(getattr(tgt, "active_buffs", {}).keys()):
+                if _bn in _bane_targets and env.rng.random() < 0.80:
+                    canceled.append(_bn)
+                    tgt.active_buffs.pop(_bn, None)
+                    tgt.drafted_buffs = [b for b in getattr(tgt, "drafted_buffs", []) if b != _bn]
+                    for _st, _op, _val in (tgt.active_buff_mods.pop(_bn, []) if isinstance(getattr(tgt, "active_buff_mods", None), dict) else []):
+                        if _op == "add":
+                            setattr(tgt, _st, getattr(tgt, _st, 0.0) - _val)
+                        elif _op == "mul" and _val != 0:
+                            setattr(tgt, _st, getattr(tgt, _st, 1.0) / _val)
+            if canceled:
+                u.step_bonus += 0.35 * len(canceled)
+        elif "Mage Bane" in fx_names or "Mage Bane" in name:
+            _bane_targets = {"Acumen", "Empower", "Berserker Spirit"}
+            canceled = []
+            for _bn in list(getattr(tgt, "active_buffs", {}).keys()):
+                if _bn in _bane_targets and env.rng.random() < 0.80:
+                    canceled.append(_bn)
+                    tgt.active_buffs.pop(_bn, None)
+                    tgt.drafted_buffs = [b for b in getattr(tgt, "drafted_buffs", []) if b != _bn]
+                    for _st, _op, _val in (tgt.active_buff_mods.pop(_bn, []) if isinstance(getattr(tgt, "active_buff_mods", None), dict) else []):
+                        if _op == "add":
+                            setattr(tgt, _st, getattr(tgt, _st, 0.0) - _val)
+                        elif _op == "mul" and _val != 0:
+                            setattr(tgt, _st, getattr(tgt, _st, 1.0) / _val)
+            if canceled:
+                u.step_bonus += 0.35 * len(canceled)
+        else:
+            cancel_rate = int(s.get("activateRate", 30) or 30)
+            canceled = env._calc_cancel_effects(u, tgt, s, "buff", cancel_rate, 3)
+            for _cb in canceled:
+                tgt.active_buffs.pop(_cb, None) if isinstance(tgt.active_buffs, dict) else None
+                tgt.drafted_buffs = [b for b in getattr(tgt, "drafted_buffs", []) if b != _cb]
+            if canceled:
+                u.step_bonus += 0.25 * len(canceled)
     # --- единый механизм баффов: навешиваем бафф на кастера u (или цель tgt для SELF) ---
     is_damage_cat = s.get("category") in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain") or bool(fx_names & {"PhysicalDamage", "MagicalDamage", "HpDrain", "FatalBlow", "EnergyDamage", "PhysicalDamageHpLink", "DeathLink", "CpDamPercent"})
     is_ctrl = bool(fx_names & {"Stun","Sleep","Root","Fear","Paralyze","Confuse","Mute","PhysicalMute","Anchor","Silence","Slow","Gloom","Cancel","Dispel","Unsummon","Debuff"})
     is_heal = bool(fx_names & {"Heal","HealPercent","RestoreHp"}) or "Heal" in name
     is_song_dance = s.get("targetType") == "PARTY" or "Song of " in name or "Dance of " in name
-    is_buff = (
+    _is_debuff_sk = (s.get("category") == "Debuff") or bool(s.get("isDebuff")) or ("DamOverTime" in fx_names) or ("ManaDamOverTime" in fx_names) or ("DispelBySlotProbability" in fx_names)
+    is_buff = (tgt is u) and (not _is_debuff_sk) and (
         (s.get("category") in ("Buff", "SelfBuff") and not is_damage_cat and not is_ctrl and not is_heal and name not in ("Purify", "Vitalize", "Cure Poison", "Cure Bleeding", "Poison Recovery", "Escape Shackle", "Recharge", "Mass Recharge", "Erase"))
         or (s.get("operateType") == "A2" and s.get("targetType") in ("SELF","ONE","PARTY_MEMBER","PARTY")
             and not is_damage_cat and not is_ctrl and not is_heal)
@@ -622,39 +804,10 @@ def _apply(env, u, s, tgt):
                         setattr(buff_owner, stat, getattr(buff_owner, stat) / val)
                     elif op == "add":
                         setattr(buff_owner, stat, getattr(buff_owner, stat) - val)
-        # abnormalType: запрет стака однотипных баффов/тотемов — снять старый бафф с таким же abnormalType
-        ab_type = s.get("abnormalType", "")
-        if ab_type:
-            for old_name in list(buff_owner.active_buffs.keys()):
-                old_s = None
-                # ищем старый бафф по abnormalType в скиллах кастера или в пуле
-                for cand in (buff_owner.skills or []):
-                    if cand.get("name") == old_name and (cand.get("abnormalType", "") or "") == ab_type:
-                        old_s = cand
-                        break
-                if old_s is None:
-                    for cand in OLY_BUFF_POOL.values():
-                        if cand.get("name") == old_name and (cand.get("abnormalType", "") or "") == ab_type:
-                            old_s = cand
-                            break
-                if old_s is not None:
-                    if int(old_s.get("level") or 0) > int(s.get("level") or 0) and old_name != bname:
-                        bname = ""; break
-                    # снять старый бафф и откатить его стат-модификаторы
-                    buff_owner.active_buffs.pop(old_name, None)
-                    buff_owner.drafted_buffs = [b for b in getattr(buff_owner, "drafted_buffs", []) if b != old_name]
-                    for stat, op, val in buff_owner.active_buff_mods.pop(old_name, []):
-                        if op == "add":
-                            if str(stat).startswith("trait:"):
-                                _tk = stat.split(":", 1)[1]
-                                _bt = getattr(buff_owner, "buff_traits", {})
-                                _bt[_tk] = max(0.0, _bt.get(_tk, 0.0) - val)
-                            else:
-                                cur = getattr(buff_owner, stat, 0.0)
-                                setattr(buff_owner, stat, cur - val)
-                        elif op == "mul":
-                            cur = getattr(buff_owner, stat, 1.0)
-                            setattr(buff_owner, stat, cur / val if val != 0 else cur)
+        ab_type = str(s.get("abnormalType") or "").strip()
+        ab_lvl = s.get("abnormalLevel") if s.get("abnormalLevel") is not None else s.get("level", 1)
+        if bname and ab_type and not _check_and_replace_abnormal(buff_owner, bname, ab_type, ab_lvl):
+            bname = ""
         if bname and bname not in buff_owner.active_buffs:
             _old_bhp, _old_bmp, _old_bcp = buff_owner.max_hp, buff_owner.max_mp, buff_owner.max_cp
             _STAT_ALIAS = {
@@ -692,6 +845,17 @@ def _apply(env, u, s, tgt):
                         _bpairs.append((_nop, _nd.get("stat"), _nd.get("value", 0.0)))
                 for op, raw_st, raw_v in _bpairs:
                     if isinstance(raw_v, dict):
+                        _using = raw_v.get("using")
+                        if isinstance(_using, dict) and _using.get("kind"):
+                            _allowed_wk = {k.strip().upper() for k in str(_using["kind"]).split(",") if k.strip()}
+                            _owner_wk = str(
+                                getattr(buff_owner, "weapon_kind", None)
+                                or getattr(buff_owner, "weaponKind", None)
+                                or (getattr(buff_owner, "equipment", {}) or {}).get("weaponKind")
+                                or ""
+                            ).upper()
+                            if _owner_wk and _owner_wk not in _allowed_wk:
+                                continue
                         raw_v = raw_v.get("value", 0.0)
                     if isinstance(raw_v, (list, tuple)):
                         raw_v = raw_v[min(len(raw_v) - 1, max(0, _blvl - 1))] if raw_v else 0.0
@@ -748,6 +912,7 @@ def _apply(env, u, s, tgt):
     # бонус за баффы в фазе подготовки (тогглы и саммоны уже начислены выше)
     if env.t * DT < PREP_MS and is_buff and not ("Summon" in fx_names or "Cubic" in name):
         u.step_bonus += 0.12
+    u.last_skill_outcome = _sk_outcome
     return hp_dmg
 
 
@@ -756,40 +921,10 @@ def _apply_buffs(env, u):
     for b_idx in u.drafted_buffs:
         buff = OLY_BUFF_POOL[BUFF_IDS[b_idx]]
         bname = buff.get("name") or ""
-        ab_type = buff.get("abnormalType", "") or ""
-        if not ab_type:
-            if bname == "Augment: Blessed Body":
-                ab_type = "MAX_HP_UP"
-            elif bname == "Augment: Focus":
-                ab_type = "CRITICAL_PROB_UP"
-            elif bname in ("Augment: Mental Shield", "SA: Mental Shield"):
-                ab_type = "DERANGEMENT_DOWN"
-        # abnormalType: запрет стака — снять старый бафф драфта с таким же abnormalType
-        if ab_type:
-            for old_name in list(u.active_buffs.keys()):
-                old_s = None
-                for cand in (u.skills or []):
-                    if cand.get("name") == old_name and (cand.get("abnormalType", "") or "") == ab_type:
-                        old_s = cand
-                        break
-                if old_s is None:
-                    for cand in OLY_BUFF_POOL.values():
-                        if cand.get("name") == old_name and (cand.get("abnormalType", "") or "") == ab_type:
-                            old_s = cand
-                            break
-                if old_s is not None:
-                    if int(old_s.get("level") or 0) > int(buff.get("level") or 0) and old_name != bname:
-                        bname = ""
-                        break
-                    u.active_buffs.pop(old_name, None)
-                    u.drafted_buffs = [b for b in getattr(u, "drafted_buffs", []) if b != old_name]
-                    for stat, op, val in u.active_buff_mods.pop(old_name, []):
-                        if op == "add":
-                            cur = getattr(u, stat, 0.0)
-                            setattr(u, stat, cur - val)
-                        elif op == "mul":
-                            cur = getattr(u, stat, 1.0)
-                            setattr(u, stat, cur / val if val != 0 else cur)
+        ab_type = str(buff.get("abnormalType") or "").strip()
+        ab_lvl = buff.get("abnormalLevel") if buff.get("abnormalLevel") is not None else buff.get("level", 1)
+        if bname and ab_type and not _check_and_replace_abnormal(u, bname, ab_type, ab_lvl):
+            bname = ""
         if bname and bname not in u.active_buffs:
             u.active_buffs[bname] = float(buff.get("abnormalTime", 0) or 0) * 1000.0
             mods = []

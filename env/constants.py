@@ -43,6 +43,7 @@ ARCHETYPE_PRIO = {
     "WARRIOR": [8, 5, 1, 0, 3, 12],      # Might, Haste, Shield, Wind Walk, Blessed Body, Concentration
     "TANK":    [1, 3, 5, 0, 12, 2],      # Shield, Blessed Body, Haste, Wind Walk, Concentration, Magic Barrier
     "ARCHER":  [5, 8, 0, 1, 11, 10],     # Haste, Might, Wind Walk, Shield, Death Whisper, Focus
+    "DAGGER":  [5, 8, 0, 4, 11, 10],     # Haste, Might, Wind Walk, Blessed Soul, Death Whisper, Focus
     "MAGE":    [6, 7, 2, 4, 0, 10],      # Acumen, Empower, Magic Barrier, Blessed Soul, Wind Walk, Focus
 }
 

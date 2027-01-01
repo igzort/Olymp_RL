@@ -28,6 +28,12 @@ class Unit:
         self.base_m_atk_spd = self.m_atk_spd
         wk = cdata.get("equipment", {}).get("weaponKind", "")
         self.auto_range = 900.0 if wk == "BOW" else (80.0 if wk == "POLE" else 45.0)
+        self._caster_classes = {
+            "Soultaker", "Archmage", "Mystic Muse", "Storm Screamer",
+            "Cardinal", "Eva's Saint", "Shillien Saint", "Hierophant",
+            "Arcana Lord", "Elemental Master", "Spectral Master",
+        }
+        self.is_melee = (self.auto_range <= 80.0) and (self.name not in self._caster_classes)
         self.skills = [dict(s) for s in cdata["skills"]]   # своя копия (тайминги пересчитываются после драфта)
         # --- оружейно-несовместимые скиллы у Unit (Олимп 1x1) ---
         cls_name = self.name
@@ -66,6 +72,15 @@ class Unit:
         self.stun = self.root = self.silence = self.phys_silence = self.ud = self.gloom = self.slow = self.tp = self.taunt = 0.0
         self.fear = self.anchor = 0.0
         self.mentalRes = 0.0
+        self.fireRes = 0.0
+        self.waterRes = 0.0
+        self.windRes = 0.0
+        self.earthRes = 0.0
+        self.holyRes = 0.0
+        self.darkRes = 0.0
+        self.attack_cancel = 0.0
+        self.cancel_res = 0.0
+        self.debuff_res = 0.0
         self.dash = self.ue = self.zealot = self.frenzy = self.angelic = self.mirage = 0.0
         self.pet_hp = self.pet_cd = self.pet_x = self.pet_y = 0.0
         self.pet_corpse = False
@@ -106,19 +121,27 @@ class Unit:
         self.dex = float(st.get("DEX", 1))
         self.str = float(st.get("STR", 1))
         self.men = float(st.get("MEN", 1))
-        _dex_acc_evas = math.sqrt(max(self.dex, 1.0)) * 6.0 + 80.0
-        self.accuracy = _dex_acc_evas + float(st.get("ACCCOMBAT", st.get("ACCURACY", 0)))
-        self.evasion = _dex_acc_evas + float(st.get("REVAS", st.get("EVASION", 0)))
-        self.crit_rate = float(st.get("CRITRATE", st.get("crit_rate", 4.0))) * 10.0
-        if wk in ("SWORD", "DAGGER", "BOW", "FIST"):
-            self.crit_rate += 84.0
-        self.mcrit_rate = (1.05 ** (self.wit - 20.0)) * 80.0
-        self.shield_rate = float(st.get("SHIELD_RATE", 0))
-        self.shield_def = float(st.get("SHIELD_DEF", 0))
+        self.con = float(st.get("CON", 35))
+        self.int = float(st.get("INT", 20))
+        _dex_sqrt = math.sqrt(max(self.dex, 1.0)) * 6.0
+        _wpn_acc = -3.75 if wk in ('BOW', 'POLE') else (4.75 if wk in ('BLUNT', 'FIST') else 0.0)
+        self.accuracy = _dex_sqrt + 95.0 + _wpn_acc + float(st.get('ACCCOMBAT', st.get('ACCURACY', 0)))
+        self.evasion = _dex_sqrt + 93.2 + float(st.get('REVAS', st.get('EVASION', 0)))
+        _base_wpn_crit = 12.0 if wk in ('DAGGER', 'BOW') else (8.0 if wk in ('SWORD', 'DUAL', 'POLE') else 4.0)
+        _dex_crit_mult = 1.009 ** (self.dex - 19.360)
+        _extra_crit = max(0.0, float(st.get('CRITRATE', 4.0)) - 4.0) * 10.0
+        _wpn_str = str(cdata.get('equipment', {}).get('weapon', ''))
+        _focus_bonus = 84.0 if ('Focus' in _wpn_str and _extra_crit == 0.0) else 0.0
+        self.crit_rate = _base_wpn_crit * 10.0 * _dex_crit_mult + _extra_crit + _focus_bonus
+        self.mcrit_rate = (1.05 ** (self.wit - 20.0)) * 10.0
+        self.has_shield = bool(cdata.get("equipment", {}).get("shield", False) or st.get("HAS_SHIELD", False))
+        _raw_rshld = float(st.get("SHIELD_RATE", st.get("RSHLD", 0)) or 0)
+        self.shield_rate = (_raw_rshld if _raw_rshld > 0 else 20.0) if self.has_shield else 0.0
+        _raw_sdef = float(st.get("SHIELD_DEF", 0) or 0)
+        self.shield_def = (_raw_sdef if _raw_sdef > 0 else 271.0) if self.has_shield else 0.0
         self.shield_defence_angle = float(st.get("SHIELD_DEFENCE_ANGLE", 0))
         self.def_crit_rate = float(st.get("DEFENCE_CRITICAL_RATE", 0))
         self.def_crit_rate_add = float(st.get("DEFENCE_CRITICAL_RATE_ADD", 0))
-        self.has_shield = bool(st.get("HAS_SHIELD", False))
         self.vampiric_pct = 0.0
         self.reflect_pct = 0.0
         self.heal_effect_mult = 1.0
@@ -135,14 +158,20 @@ class Unit:
         self.passive_traits = {}
         self.blow_rate_mult = 1.0
         self.aegis = ("Aegis" in self.passive_names) or (self.name in ("Phoenix Knight", "Hell Knight"))
+        if self.aegis and self.shield_defence_angle < 240.0:
+            self.shield_defence_angle = 240.0
         self.magic_mp_mult = 1.0
         self.dance_mp_mult = 1.0
-        self.skill_mastery_bonus = 2.0 if "Skill Mastery" in self.passive_names else 0.0
+        self.is_player = True
+        _has_sm = "Skill Mastery" in self.passive_names
+        self.skill_critical = (4.0 if self.archetype in ("MAGE_ROBE", "HEALER_ROBE", "SUMMONER_ROBE") else 1.0) if _has_sm else 0.0
+        self.skill_critical_probability = 1.0
         self.final_fortress_pdef = 215.75 if "Final Fortress" in self.passive_names else 0.0
         self.final_frenzy_patk = 129.3 if "Final Frenzy" in self.passive_names else 0.0
         self.acrobatic_evas = 6.0 if "Acrobatic Move" in self.passive_names else 0.0
         self.esprit_mp = 1.5 if "Esprit" in self.passive_names else 0.0
         self.clear_mind_mp = 4.9 if "Clear Mind" in self.passive_names else 0.0
+        self.weapon_kind = str(wk or "").upper()
         if "Assassination" in self.passive_names and wk == "DAGGER":
             self.blow_rate_mult *= 1.20
         if "Divine Lore" in self.passive_names:
@@ -157,6 +186,23 @@ class Unit:
             self.auto_range += 400.0
         if "Quick Step" in self.passive_names and self.name == "Adventurer" and self.speed < 135.0:
             self.speed += 11.0
+        self.reg_mp_mult = 1.0
+        if "Shield Mastery" in self.passive_names and self.has_shield:
+            self.shield_rate *= 2.0 if self.archetype == "TANK_HEAVY" else 1.5
+        if "Knighthood" in self.passive_names and self.has_shield:
+            self.shield_def *= 1.1
+        if "Fast HP Recovery" in self.passive_names:
+            self.reg_hp_add += 4.0
+        if "Fast Mana Recovery" in self.passive_names:
+            self.reg_mp_add += 3.4
+        if "Focus Mind" in self.passive_names:
+            self.reg_mp_add += 3.1
+        if "Mana Recovery" in self.passive_names and cdata.get("equipment", {}).get("armor") in ("ROBE", "MAGIC"):
+            self.reg_mp_mult *= 1.2
+        if "Quick Recovery" in self.passive_names:
+            for _sk in self.skills:
+                if _sk.get("isMagic") and _sk.get("reuse_ms") is not None:
+                    _sk["reuse_ms"] = float(_sk["reuse_ms"]) * 0.70
         for p in cdata.get("passives", []):
             if not isinstance(p, dict):
                 continue

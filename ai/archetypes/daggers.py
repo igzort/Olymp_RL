@@ -14,12 +14,16 @@ def choose_dagger_action(u, e, mask, d, dx, dy, now, enemy_ctrl, move_dir, ret):
     is_phys_opp = ename not in MAGE_CLASSES and ename not in HEAL_CLASSES and ename not in SUMMON_CLASSES and ename not in HYBRID_ORC_CLASSES
     edebs = getattr(e, "active_debuffs", {})
 
-    _big_hit_recent = (now - getattr(u, "_last_big_hit_t", -99999.0)) <= 2000.0
-    if u.hp < u.max_hp * 0.85 or _big_hit_recent:
-        for sv_nm in ("Mirage", "Dodge", "Counterattack"):
-            for i, s in enumerate(u.skills):
-                if mask[10 + i] and str(s.get("name", "")) == sv_nm:
-                    return ret(10 + i)
+    _big_hit_recent = (now - getattr(u, '_last_big_hit_t', -99999.0)) <= 4000.0
+    _sv_list = ('Mirage', 'Dodge', 'Counterattack') if is_phys_opp else ('Mirage',)
+    _has_ready_sv = False
+    for sv_nm in _sv_list:
+        for i, s in enumerate(u.skills):
+            if 10 + i < len(mask) and str(s.get('name', '')) == sv_nm:
+                if mask[10 + i]:
+                    _has_ready_sv = True
+                    if u.hp < u.max_hp * 0.85 or _big_hit_recent:
+                        return ret(10 + i)
     if d <= 900.0:
         for i, s in enumerate(u.skills):
             if mask[10 + i] and str(s.get("name", "")) == "Ultimate Evasion":
@@ -80,13 +84,15 @@ def choose_dagger_action(u, e, mask, d, dx, dy, now, enemy_ctrl, move_dir, ret):
                     return ret(10 + i)
         if u.root <= 0 and bd > 6.0:
             return ret(move_dir(bdx / bd, bdy / bd))
-        for i, s in enumerate(u.skills):
-            if mask[10 + i] and str(s.get("name", "")) == "Backstab":
-                return ret(10 + i)
         return ret(0)
 
-    if is_behind or enemy_ctrl:
+    if is_behind:
         for blow_nm in ("Backstab", "Lethal Blow", "Deadly Blow", "Blinding Blow", "Critical Blow", "Mortal Blow"):
+            for i, s in enumerate(u.skills):
+                if mask[10 + i] and str(s.get("name", "")) == blow_nm:
+                    return ret(10 + i)
+    elif enemy_ctrl:
+        for blow_nm in ("Lethal Blow", "Deadly Blow", "Blinding Blow", "Critical Blow", "Mortal Blow"):
             for i, s in enumerate(u.skills):
                 if mask[10 + i] and str(s.get("name", "")) == blow_nm:
                     return ret(10 + i)

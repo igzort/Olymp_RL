@@ -13,9 +13,10 @@ from env.formulas import _resolve_power
 from env.unit import Unit
 from env.geometry import move_vec, raycast, random_pillars
 class OlympArenaEnv(gym.Env):
-    def __init__(self, agent_class=None, enemy_class=None, seed=None):
+    def __init__(self, agent_class=None, enemy_class=None, seed=None, use_self_play=False):
         super().__init__()
         self.fixed_a, self.fixed_e = agent_class, enemy_class
+        self.default_self_play = bool(use_self_play)
         self.rng = random.Random(seed)
         self.action_space = spaces.Discrete(10 + MAX_SK + len(BUFF_IDS) + 3)
         self.opp_model = None
@@ -38,17 +39,20 @@ class OlympArenaEnv(gym.Env):
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
         if seed is not None: self.rng = random.Random(seed)
+        opts = options or {}
         all_names = [c["name"] for c in OLY_CLASSES.values()]
-        ac = self.fixed_a or self.rng.choice(all_names)
-        ec = self.fixed_e or self.rng.choice(all_names)
+        ac = opts.get("agent_class") or self.fixed_a or self.rng.choice(all_names)
+        ec = opts.get("enemy_class") or self.fixed_e or self.rng.choice(all_names)
         # фиксированный спавн по краям круглой арены (дистанция 1000)
         self.agent = Unit(ac, SPAWN_POS_AGENT[0], SPAWN_POS_AGENT[1])   # (+500, 0)
         self.enemy = Unit(ec, SPAWN_POS_ENEMY[0], SPAWN_POS_ENEMY[1])   # (-500, 0)
         self.agent._prep_used = set(); self.enemy._prep_used = set()
-        self.use_self_play = False
+        self.use_self_play = bool(opts.get("use_self_play", self.default_self_play))
         self.t = 0
         self._next_draft_tick = 0      # следующий тик, когда разрешён выбор баффа в драфте
         self._first_blood = None
+        self._target_enemy_rewarded = False
+        self._melee_engage_rewarded = False
         self._heal_reward_total = 0.0
         self._dmg_a_total = 0.0
         self._dmg_e_total = 0.0
@@ -58,13 +62,15 @@ class OlympArenaEnv(gym.Env):
             self.pillars = self._random_pillars()
         # милишники начинают бой с зажатой автоатакой (F1), как в клиенте L2
         for u in (self.agent, self.enemy):
-            if u.auto_range <= 80:
+            if getattr(u, 'is_melee', u.auto_range <= 80):
                 u.auto_attacking = True
         return self._get_obs(self.agent, self.enemy), {}
 
     def _ready(self, u, i):
         s = u.skills[i]
         _mp_req = 10.0 if (s.get("name") == "Augment: Prominence" and u is getattr(self, "enemy", None) and not getattr(self, "use_self_play", False)) else float(s.get("mp") or 0)
+        _hp_req = float(s.get("hpConsume") or 0.0)
+        if _hp_req > 0.0 and u.hp <= _hp_req: return False
         if u.cd[i] > 0 or u.cast is not None or u.mp < _mp_req or u.stun > 0 or getattr(u, "sleep", 0.0) > 0 or getattr(u, "fear", 0.0) > 0 or getattr(u, "anchor", 0.0) > 0 or getattr(u, "paralyze", 0.0) > 0: return False
         if s.get("cast_ms") is None and s.get("operateType") != "T":
             return False
@@ -164,6 +170,8 @@ class OlympArenaEnv(gym.Env):
                 is_rl_unit = (u is self.agent) or getattr(self, "use_self_play", False)
                 if is_rl_unit and name in ("Zealot", "Frenzy", "Guts", "Angelic Icon") and u.hp > u.max_hp * 0.30:
                     allowed = False
+                if is_rl_unit and name in ("Ultimate Defense", "Vengeance", "Touch of Life", "Celestial Shield", "Benediction", "Mirage", "Ultimate Evasion"):
+                    allowed = False
                 if is_damage_cat or is_ctrl or is_debuff or (name == "Curse Death Link" and u.hp > u.max_hp * 0.50):
                     allowed = False
                 if target in ("ONE", "PARTY_MEMBER"):
@@ -171,18 +179,51 @@ class OlympArenaEnv(gym.Env):
                         allowed = False
                 m[idx] = bool(allowed)
             # m[0]: ждать можно только когда все доступные скиллы подготовки прожены
+            for _i, _s in enumerate(u.skills[:MAX_SK]):
+                if _s.get("name") == "Transfer Pain" and (10 + _i) < n and m[10 + _i]:
+                    m[:] = False
+                    m[10 + _i] = True
+                    return m
             if any(m[10:]):
                 m[0] = False
             else:
                 m[0] = True
             return m
         if u.stun <= 0 and u.root <= 0: m[1:9] = True
-        if u.stun <= 0 and getattr(u, "sleep", 0.0) <= 0 and getattr(u, "fear", 0.0) <= 0 and getattr(u, "anchor", 0.0) <= 0 and getattr(u, "paralyze", 0.0) <= 0 and u.auto_cd <= 0 and u.target == "ENEMY" and u.dist(e) <= u.auto_range and u.los(e): m[9] = True
+        if u.stun <= 0 and getattr(u, "sleep", 0.0) <= 0 and getattr(u, "fear", 0.0) <= 0 and getattr(u, "anchor", 0.0) <= 0 and getattr(u, "paralyze", 0.0) <= 0 and u.auto_cd <= 0 and u.target == "ENEMY" and u.dist(e) <= u.auto_range and u.los(e) and (getattr(u, 'is_melee', u.auto_range <= 80) or u.auto_range >= 800): m[9] = True
         if u.stun <= 0:
             taunted = getattr(u, "taunt", 0.0) > 0
-            m[TARGET_ACTION_OFFSET + 0] = (not taunted) and (u.target != "SELF")
-            m[TARGET_ACTION_OFFSET + 1] = (not taunted) and ((u.pet_hp > 0 or getattr(e, "pet_hp", 0.0) > 0) and u.target != "PET")
-            m[TARGET_ACTION_OFFSET + 2] = (u.target != "ENEMY")
+            has_enemy_pet_skill = any(
+                str(sk.get("name", "")) in ("Erase", "Betray") and u.cd[idx_s] <= 0
+                for idx_s, sk in enumerate(u.skills[:MAX_SK])
+            )
+            has_cleansable = (
+                getattr(u, "bleed", 0) > 0
+                or getattr(u, "poison", 0) > 0
+                or getattr(u, "anchor", 0) > 0
+                or getattr(u, "paralyze", 0) > 0
+                or any(k in dn for dn in getattr(u, "active_debuffs", {}) for k in ("Bleed", "Poison", "Anchor", "Paralyze"))
+            )
+            _heal_hp_lim = 0.45 if u.name == "Phoenix Knight" else (0.50 if u.name == "Soultaker" else 0.90)
+            has_ready_self_heal = (u.hp < u.max_hp * _heal_hp_lim) and any(
+                u.cd[idx_s] <= 0
+                and u.mp >= float(sk.get("mp") or 0.0)
+                and u.hp > float(sk.get("hpConsume") or 0.0)
+                and (sk.get("category") == "Heal" or "Heal" in str(sk.get("name", "")) or str(sk.get("name", "")) in ("Touch of Life", "Holy Blessing", "Divine Heal"))
+                and str(sk.get("name", "")) != "Servitor Heal"
+                for idx_s, sk in enumerate(u.skills[:MAX_SK])
+            )
+            has_ready_cleanse = has_cleansable and any(
+                u.cd[idx_s] <= 0
+                and u.mp >= float(sk.get("mp") or 0.0)
+                and str(sk.get("name", "")) in ("Cleanse", "Purify", "Vitalize", "Cure Poison", "Antidote", "Poison Recovery", "Bandage", "Cure Bleeding", "Remove Bleed", "Escape Shackle")
+                for idx_s, sk in enumerate(u.skills[:MAX_SK])
+            )
+            need_self_now = has_ready_self_heal or has_ready_cleanse
+            _tgt_cd_ok = ((self.t * DT) - getattr(u, "_last_tgt_switch_t", -99999.0)) >= 500.0
+            m[TARGET_ACTION_OFFSET + 0] = _tgt_cd_ok and (not taunted) and need_self_now and (u.target != "SELF")
+            m[TARGET_ACTION_OFFSET + 1] = _tgt_cd_ok and (not taunted) and ((u.pet_hp > 0 or (getattr(e, "pet_hp", 0.0) > 0 and has_enemy_pet_skill)) and u.target != "PET")
+            m[TARGET_ACTION_OFFSET + 2] = _tgt_cd_ok and (u.target != "ENEMY")
         LIMIT_NAMES = ("Frenzy", "Zealot", "Guts", "Angelic Icon")
         BUFF_FLAG_MAP = {
             "Zealot": "zealot", "Frenzy": "frenzy", "Dash": "dash",
@@ -195,6 +236,53 @@ class OlympArenaEnv(gym.Env):
                 is_toggle = (s.get("operateType") == "T" or s.get("category") == "Toggle")
                 # --- общие 1x1 запреты (актуальны и в подготовке, и в бою) ---
                 if name in ("Sacrifice", "Relax", "Balance Life", "Recharge", "Mass Recharge") or name.startswith("Mass Summon "):
+                    m[10 + i] = False
+                    continue
+                is_rl_unit = (u is self.agent) or getattr(self, "use_self_play", False)
+                if is_rl_unit and (self.t * DT) >= PREP_MS and u.name == "Phoenix Knight":
+                    if is_toggle or name in TOGGLE_NAMES or name in (
+                        "Remedy", "Ultimate Defense", "Vengeance", "Aggression", "Aura of Hate",
+                        "Deflect Arrow", "Aegis Stance", "Majesty", "Iron Will", "Physical Mirror",
+                        "Holy Strike", "Drain Health", "Mass Shackling"
+                    ):
+                        m[10 + i] = False
+                        continue
+                    if name in ("Touch of Life", "Divine Heal", "Holy Blessing") and u.hp > u.max_hp * 0.45:
+                        m[10 + i] = False
+                        continue
+                    if name == "Shield Stun" and getattr(e, "stun", 0.0) > 1500.0:
+                        m[10 + i] = False
+                        continue
+                    if name == "Shackle":
+                        _cur_ms = self.t * DT
+                        if u.dist(e) <= 180.0 or (_cur_ms - getattr(u, "_last_shackle_try_t", -99999.0)) < 6000.0:
+                            m[10 + i] = False
+                            continue
+                if is_rl_unit and (self.t * DT) >= PREP_MS and u.name == "Soultaker":
+                    _necro_combat_pool = {
+                        "Dark Vortex", "Death Spike", "Vampiric Claw", "Curse Death Link",
+                        "Mass Warrior Bane", "Mass Mage Bane",
+                        "Curse of Abyss", "Curse of Doom", "Silence", "Curse Fear", "Anchor",
+                        "Curse Gloom", "Slow", "Curse: Weakness", "Curse: Poison",
+                        "Servitor Heal", "Battle Heal", "Corpse Burst", "Corpse Life Drain",
+                        "Summon Mew the Cat", "Body To Mind", "Transfer Pain",
+                    }
+                    if name not in _necro_combat_pool:
+                        m[10 + i] = False
+                        continue
+                    if name == "Transfer Pain" and (name in u.active_toggles or u.pet_hp <= 0):
+                        m[10 + i] = False
+                        continue
+                    if name in ("Battle Heal", "Curse Death Link") and u.hp > u.max_hp * 0.50:
+                        m[10 + i] = False
+                        continue
+                    if name == "Curse Fear" and getattr(e, "fear", 0.0) > 1500.0:
+                        m[10 + i] = False
+                        continue
+                    if name in ("Curse of Abyss", "Curse Gloom", "Curse of Doom", "Slow", "Curse: Weakness") and e.active_debuffs.get(name, 0.0) > 1500.0:
+                        m[10 + i] = False
+                        continue
+                if name in ("Aggression", "Aura of Hate") and getattr(e, "cast", None) is None and getattr(e, "target", None) == "ENEMY":
                     m[10 + i] = False
                     continue
                 if name == "Polearm Accuracy" and u.name != "Dreadnought":
@@ -224,9 +312,24 @@ class OlympArenaEnv(gym.Env):
                     continue
 
                 # 1) если питомец уже жив — запретить призыв саммона (кроме кубиков)
-                if u.pet_hp > 0 and s.get("category") == "Summon" and "Cubic" not in name:
-                    m[10 + i] = False
-                    continue
+                if s.get("category") == "Summon" and "Cubic" not in name:
+                    if u.pet_hp > 0:
+                        m[10 + i] = False
+                        continue
+                    if self.t * DT >= PREP_MS:
+                        _cc_rem = max(
+                            float(getattr(e, "fear", 0.0)),
+                            float(getattr(e, "anchor", 0.0)),
+                            float(getattr(e, "root", 0.0)),
+                            float(getattr(e, "sleep", 0.0)),
+                            float(getattr(e, "paralyze", 0.0)),
+                        )
+                        _safe_cc = _cc_rem >= 8000.0
+                        _safe_slow = (float(getattr(e, "slow", 0.0)) >= 4000.0 and u.dist(e) >= 550.0)
+                        _safe_los = (not u.los(e) and u.dist(e) >= 450.0)
+                        if not (_safe_cc or _safe_slow or _safe_los):
+                            m[10 + i] = False
+                            continue
 
                 # 1.5) все Servitor-скиллы требуют живого питомца
                 if "Servitor" in name and u.pet_hp <= 0:
@@ -268,9 +371,7 @@ class OlympArenaEnv(gym.Env):
                     continue
 
                 # Cure Bleeding — только если на кастере есть активное кровотечение
-                if name == "Body To Mind" and (u.mp / max(u.max_mp, 1.0) > 0.30 or u.hp / max(u.max_hp, 1.0) < 0.40):
-                    m[10 + i] = False
-                    continue
+
                 if name in ("Bandage", "Cure Bleeding", "Remove Bleed") and getattr(u, "bleed", 0) <= 0 and not any("Bleed" in dn for dn in u.active_debuffs):
                     m[10 + i] = False
                     continue
@@ -279,6 +380,9 @@ class OlympArenaEnv(gym.Env):
                     m[10 + i] = False
                     continue
                 # Purify / Vitalize — только если на кастере есть яд/кровотечение/якорь/паралич
+                if name == "Body To Mind" and not (u.mp < 50.0 and u.hp >= 400.0):
+                    m[10 + i] = False
+                    continue
                 if name in ("Purify", "Vitalize") and getattr(u, "bleed", 0) <= 0 and getattr(u, "poison", 0) <= 0 and getattr(u, "anchor", 0) <= 0 and getattr(u, "paralyze", 0) <= 0 and not any(k in dn for dn in u.active_debuffs for k in ("Bleed", "Poison", "Anchor", "Paralyze")):
                     m[10 + i] = False
                     continue
@@ -299,6 +403,10 @@ class OlympArenaEnv(gym.Env):
                 debuff_blocked = (is_ctrl or is_debuff) and name in e.active_debuffs and e.active_debuffs[name] > 1500.0
                 # Sleep / Trance / Dryad Root / Anchor / Silence: нельзя накладывать, если уже висит > 1500 мс
                 if name in ("Sleep", "Trance", "Dryad Root", "Anchor", "Silence") and name in e.active_debuffs and e.active_debuffs[name] > 1500.0:
+                    debuff_blocked = True
+                if "Warrior Bane" in name and not any(b in getattr(e, "active_buffs", {}) for b in ("Haste", "Wind Walk", "Berserker Spirit")):
+                    debuff_blocked = True
+                if "Mage Bane" in name and not any(b in getattr(e, "active_buffs", {}) for b in ("Acumen", "Empower", "Berserker Spirit")):
                     debuff_blocked = True
 
                 is_dmg = s.get("category") in ("PhysicalDamage", "MagicalDamage", "Blow", "HpDrain") or bool(fxn & {"PhysicalDamage", "MagicalDamage", "HpDrain", "FatalBlow"})
@@ -321,7 +429,10 @@ class OlympArenaEnv(gym.Env):
                     # СеLF-таргетинг (хилы, клинсы, баффы, песни, танцы): на себя, без dist/los до врага
                     allowed = True
                     if s.get("name") in LIMIT_NAMES:
-                        allowed = u.hp <= u.max_hp * 0.30
+                        if (not is_rl_unit) and s.get("name") == "Angelic Icon":
+                            allowed = True
+                        else:
+                            allowed = u.hp <= u.max_hp * 0.30
                     if allowed and name in ("Frenzy", "Guts") and (any(k in u.active_buffs for k in ("Frenzy", "Guts")) or getattr(u, "frenzy", 0) > 100):
                         allowed = False
                     if allowed:
@@ -361,7 +472,7 @@ class OlympArenaEnv(gym.Env):
                     # хил при HP >= 92% — запрет (кроме Balance Life) при таргете на себя
                     if is_heal and name != "Balance Life" and u.target != "PET" and u.hp >= u.max_hp * 0.92:
                         allowed = False
-                    if _tt_s in ("ONE", "PARTY_MEMBER"):
+                    if _tt_s in ("ONE", "PARTY_MEMBER") and name != "Servitor Heal":
                         if u.target not in ("SELF", "PET") or (u.target == "PET" and u.pet_hp <= 0):
                             allowed = False
                         elif u.target == "PET" and is_heal and u.pet_hp >= u.pet_max_hp * 0.92:
@@ -374,7 +485,8 @@ class OlympArenaEnv(gym.Env):
                             rng = 150.0
                         elif _tt_s == "ONE":
                             rng = 600.0 if s.get("isMagic") else 150.0
-                    allowed = (rng is not None and u.dist(e) <= rng and u.los(e))
+                    _eff_rng = 250.0 if (getattr(u, 'is_melee', u.auto_range <= 80) and rng is not None and 0 < rng <= 60) else rng
+                    allowed = (_eff_rng is not None and u.dist(e) <= _eff_rng and u.los(e))
                     if _tt_s in ("ONE", "PARTY_MEMBER") and u.target != "ENEMY":
                         allowed = False
                     if buff_blocked or debuff_blocked:
@@ -399,7 +511,8 @@ class OlympArenaEnv(gym.Env):
         if shld == 2:
             dmg = 1.0
         elif shld == 1:
-            dmg = max(0.0, dmg - float(getattr(tgt, "shield_def", 0.0)))
+            _pd = max(float(tgt.eff_p_def()) if hasattr(tgt, 'eff_p_def') else float(getattr(tgt, 'p_def', 1.0)), 1.0)
+            dmg *= _pd / (_pd + float(getattr(tgt, 'shield_def', 0.0)))
         if dmg <= 0:
             return 0.0
         if getattr(tgt, "sleep", 0.0) > 0:
@@ -414,9 +527,9 @@ class OlympArenaEnv(gym.Env):
         if self._calc_atk_break(tgt, dmg):
             tgt.cast = None
         _tp_active = ("Transfer Pain" in getattr(tgt, "active_toggles", set()) or tgt.tp > 0)
-        _tp_in_range = math.hypot(tgt.x - getattr(tgt, "pet_x", tgt.x), tgt.y - getattr(tgt, "pet_y", tgt.y)) <= 400.0
+        _tp_in_range = math.hypot(tgt.x - getattr(tgt, "pet_x", tgt.x), tgt.y - getattr(tgt, "pet_y", tgt.y)) <= 1000.0
         if _tp_active and tgt.pet_hp > 0 and _tp_in_range:
-            _tp_ratio = min(0.50, max(0.10, float(getattr(tgt, "transfer_pain_pct", 40.0)) / 100.0))
+            _tp_ratio = min(0.50, max(0.10, float(getattr(tgt, "transfer_pain_pct", 0.0) or 50.0) / 100.0))
             absorb = dmg * _tp_ratio
             tgt.pet_hp = max(0.0, tgt.pet_hp - absorb)
             if getattr(tgt, "pet", None) is not None:
@@ -446,8 +559,8 @@ class OlympArenaEnv(gym.Env):
 
     # ---------------------- перенесённые формулы из Formulas.java ----------------------
 
-    def _stat_bonus(self, val):
-        return _formulas._stat_bonus(self, val)
+    def _stat_bonus(self, val, stat="STR"):
+        return _formulas._stat_bonus(self, val, stat)
 
     def _calc_crit(self, u, tgt, skill=None):
         return _formulas._calc_crit(self, u, tgt, skill)
@@ -506,12 +619,38 @@ class OlympArenaEnv(gym.Env):
 
     def _dist_npc(self, u):
         nx, ny = self._npc_pos(u)
+        if is_rl_unit and (self.t * DT) >= PREP_MS and u.name == "Soultaker" and u.stun <= 0 and getattr(u, "silence", 0.0) <= 0 and getattr(u, "fear", 0.0) <= 0 and getattr(u, "sleep", 0.0) <= 0 and getattr(u, "anchor", 0.0) <= 0 and getattr(u, "paralyze", 0.0) <= 0:
+            if any(b in getattr(e, "active_buffs", {}) for b in ("Haste", "Wind Walk", "Berserker Spirit")):
+                for _bi, _bs in enumerate(u.skills[:MAX_SK]):
+                    if _bs.get("name") == "Mass Warrior Bane" and (10 + _bi) < n and m[10 + _bi]:
+                        m[:] = False
+                        m[10 + _bi] = True
+                        return m
+        if is_rl_unit and (self.t * DT) >= PREP_MS and not getattr(u, "is_melee", u.auto_range <= 80):
+            if getattr(u, "cast", None) is None and (m[1:9].any() or m[10:].any()):
+                m[0] = False
         return math.hypot(u.x - nx, u.y - ny)
 
     def _step_unit(self, u, act, e):
+        _sm_reset = False
         if getattr(u, 'taunt', 0.0) > 0: u.taunt = max(0.0, u.taunt - DT)
         if getattr(u, 'stun', 0.0) > 0 or getattr(u, 'sleep', 0.0) > 0 or getattr(u, 'fear', 0.0) > 0 or getattr(u, 'anchor', 0.0) > 0:
             u.cast = None
+        if (
+            self.t * DT >= PREP_MS
+            and getattr(u, 'fear', 0.0) > 0
+            and u.stun <= 0
+            and getattr(u, 'sleep', 0.0) <= 0
+            and getattr(u, 'anchor', 0.0) <= 0
+            and getattr(u, 'paralyze', 0.0) <= 0
+            and u.root <= 0
+            and u.ud <= 0
+        ):
+            _fdx, _fdy = u.x - e.x, u.y - e.y
+            _fd = math.hypot(_fdx, _fdy) or 1.0
+            u.facing = math.atan2(_fdy, _fdx)
+            u.auto_attacking = False
+            u.x, u.y = move_vec(u.x, u.y, _fdx / _fd, _fdy / _fd, u.eff_speed() / 15.0, getattr(self, 'pillars', None))
         # --- таймер регенерации HP/MP/CP (HP_REGENERATE_PERIOD = 3000 мс) ---
         u.regen_timer += DT
         u._moving = 1 <= act <= 8 and u.root <= 0 and getattr(u, "atk_cd", 0.0) <= 0
@@ -544,6 +683,11 @@ class OlympArenaEnv(gym.Env):
                     if tgt.mirage > 0 and self.rng.random() < 0.40:
                         pass  # Mirage: шанс сбить каст атакующего
                     else:
+                        rem_mp = float(getattr(u, "_pending_mp_cost", 0.0) or 0.0)
+                        u._pending_mp_cost = 0.0
+                        if rem_mp > 0.0:
+                            u.mp = max(0.0, u.mp - rem_mp)
+                            u.mp_spent += rem_mp
                         u.cast = None
                         u.cd[i] = 0.0 if s.get("operateType") == "T" else s.get("reuse_ms") or 0.0  # КД перед _apply() (у toggl нет навыкового КД)
                         if (s.get("name") or "") == "Stealth" and tgt is u:
@@ -562,15 +706,23 @@ class OlympArenaEnv(gym.Env):
                         u.damage_dealt += hp_dmg
                         # --- мгновенный откат скилла (calcSkillMastery) ---
                         if s.get("operateType") != "T" and self._calc_skill_mastery(u, s):
-                            u.cd[i] = 0.0
+                            u.cd[i] = 0.0; _sm_reset = True
                         u.skills_used += 1
                         if s.get("category") in ("PhysicalDamage", "Blow") and not s.get("isMagic", True):
                             u.auto_attacking = True  # после физ. скила продолжаем бить с руки (F1 зажата)
                 u.cast = None  # гарантированный сброс каста
-                if s.get("operateType") != "T" and u.cd[i] <= 0:
+                if s.get("operateType") != "T" and u.cd[i] <= 0 and not _sm_reset:
                     u.cd[i] = s.get("reuse_ms") or 0.0  # КД если цель недостижима / мирж блокировал (у toggl нет навыкового КД)
         elif u.stun <= 0 and getattr(u, "sleep", 0.0) <= 0 and getattr(u, "anchor", 0.0) <= 0 and getattr(u, "paralyze", 0.0) <= 0:
+            _q_sk = getattr(u, "_queued_skill", None)
+            if _q_sk is not None and act == 0 and self._ready(u, _q_sk) and getattr(u, "target", None) == "ENEMY":
+                _qs = u.skills[_q_sk]
+                _qrng = float(_qs.get("range") or 40.0)
+                if u.dist(e) <= _qrng and u.los(e):
+                    act = 10 + _q_sk
+                    u._queued_skill = None
             if 1 <= act <= 8 and u.root <= 0 and u.ud <= 0 and getattr(u, "atk_cd", 0.0) <= 0:
+                u._queued_skill = None
                 vx, vy = DIRS[act]
                 u.facing = math.atan2(vy, vx)
                 dx, dy = e.x - u.x, e.y - u.y
@@ -584,10 +736,11 @@ class OlympArenaEnv(gym.Env):
                 u.target = "PET"
             elif act == TARGET_ACTION_OFFSET + 2 and self.t * DT >= PREP_MS:
                 u.target = "ENEMY"
-                if u.auto_range <= 80:
+                if getattr(u, 'is_melee', u.auto_range <= 80):
                     u.auto_attacking = True
             elif act == 9:
-                u.auto_attacking = True  # зажата F1 — флаг защёлкивается независимо от дистанции/КД
+                if getattr(u, "is_melee", u.auto_range <= 80) or u.auto_range >= 800:
+                    u.auto_attacking = True  # зажата F1 — флаг защёлкивается независимо от дистанции/КД
                 if not (DRAFT_MS <= self.t * DT < PREP_MS) and u.auto_cd <= 0 and u.dist(e) <= u.auto_range and u.los(e):
                     if "Stealth" in getattr(u, "active_buffs", {}):
                         u.active_buffs.pop("Stealth", None)
@@ -604,15 +757,18 @@ class OlympArenaEnv(gym.Env):
                         u.last_attacks.append("уворот")  # промах автоатакой (calcHitMiss)
                     else:
                         shld = self._calc_shld_use(u, e)
-                        is_crit = self._calc_crit(u, e)  # calcCrit для автоатаки
+                        if shld == 1:
+                            dmg = (70.0 * (p_atk * ss_boost)) / max(e.eff_p_def() + float(getattr(e, 's_def', 0.0)), 1.0)
+                        is_crit = self._calc_crit(u, e)
                         if is_crit:
-                            dmg *= 2.0
+                            dmg = dmg * 2.0 * float(getattr(u, 'crit_dmg_mult', 1.0)) + float(getattr(u, 'crit_dmg_add', 0.0))
                         if shld == 2:
+                            dmg = 1.0
                             u.last_attacks.append("идеал. блок -1")
                         elif shld == 1:
-                            u.last_attacks.append(f"блок -{int(dmg)}")
+                            u.last_attacks.append(f'блок -{int(dmg)}')
                         else:
-                            u.last_attacks.append(f"крит {int(dmg)}!" if is_crit else f"{int(dmg)}")
+                            u.last_attacks.append(f'крит {int(dmg)}!' if is_crit else f'{int(dmg)}')
                         hp_dmg = self._hit(u, e, dmg)
                         u.damage_dealt += hp_dmg
                     u.last_attacks = u.last_attacks[-4:]
@@ -620,31 +776,74 @@ class OlympArenaEnv(gym.Env):
                     u.auto_cd_max = u.auto_cd
                     u.atk_cd = (u.auto_cd * 0.50) if u.auto_range >= 800 else min(250.0, u.auto_cd * 0.30)
             elif 10 <= act < 10 + len(u.skills) and getattr(u, "atk_cd", 0.0) <= 0 and self._ready(u, act - 10):
-                s = u.skills[act - 10]; mp_cost = 10.0 if (s.get("name") == "Augment: Prominence" and u is getattr(self, "enemy", None) and not getattr(self, "use_self_play", False)) else float(s.get("mp") or 0)
-                if s.get("isMagic"):
-                    mp_cost *= float(getattr(u, "magic_mp_mult", 1.0))
-                elif str(s.get("name", "")).startswith(("Dance of", "Song of", "Demonic Blade Dance")):
-                    mp_cost *= float(getattr(u, "dance_mp_mult", 1.0)); u.mp = max(0.0, u.mp - mp_cost); u.mp_spent += mp_cost
-                u.facing = math.atan2(e.y - u.y, e.x - u.x)
-                if s.get("operateType") == "T":
-                    ticks = 0
-                elif s.get("cast_ms") is None or s.get("cast_ms", 0) <= 0:
-                    ticks = 1
-                else:
-                    _tot_ms = float(s["cast_ms"])
-                    _fx_c = {fx.get("name") for fx in (s.get("effects") or []) if isinstance(fx, dict)}
-                    _phys_anim = (not s.get("isMagic", True)) and (
-                        s.get("category") in ("PhysicalDamage", "Blow", "HpDrain")
-                        or bool(_fx_c & {"PhysicalDamage", "FatalBlow", "Stun", "Bluff", "PhysicalMute", "Disarm"})
-                    )
-                    if _phys_anim:
-                        _cool_ms = float(s.get("cool_ms") or s.get("coolTime") or 650.0) * (float(getattr(u, "base_atk_spd", 500.0)) / max(float(getattr(u, "atk_spd", 500.0)), 100.0))
-                        _tot_ms += max(200.0, _cool_ms)
-                    ticks = max(1, round(_tot_ms / 100.0))
-                u.cast_dur_ms = max(100.0, ticks * 100.0)
-                u.cast = (act - 10, self.t * DT + ticks * 100.0)
-                if self.t * DT < PREP_MS:
-                    u._prep_used.add(act - 10)
+                s = u.skills[act - 10]
+                _s_rng = s.get("range")
+                _s_tt = (s.get("targetType") or "ONE").upper()
+                if getattr(u, 'is_melee', u.auto_range <= 80) and _s_tt in ("ONE", "PARTY_MEMBER") and getattr(u, "target", None) == "ENEMY" and _s_rng is not None and 0 < float(_s_rng) <= 60.0 and u.dist(e) > float(_s_rng):
+                    u._queued_skill = act - 10
+                    u.auto_attacking = True
+                    s = None
+                if s is not None:
+                    u._queued_skill = None
+                    mp_cost = 10.0 if (s.get("name") == "Augment: Prominence" and u is getattr(self, "enemy", None) and not getattr(self, "use_self_play", False)) else float(s.get("mp") or 0)
+                    if s.get("isMagic"):
+                        mp_cost *= float(getattr(u, "magic_mp_mult", 1.0))
+                    elif str(s.get("name", "")).startswith(("Dance of", "Song of", "Demonic Blade Dance")):
+                        mp_cost *= float(getattr(u, "dance_mp_mult", 1.0))
+                    if s.get("isMagic") and s.get("operateType") != "T" and mp_cost > 0.0:
+                        init_mp = mp_cost * 0.20
+                        u._pending_mp_cost = mp_cost - init_mp
+                        u.mp = max(0.0, u.mp - init_mp)
+                        u.mp_spent += init_mp
+                    else:
+                        u._pending_mp_cost = 0.0
+                        u.mp = max(0.0, u.mp - mp_cost)
+                        u.mp_spent += mp_cost
+                    hp_cost = float(s.get("hpConsume") or 0.0)
+                    if hp_cost > 0.0:
+                        u.hp = max(1.0, u.hp - hp_cost)
+                    u.facing = math.atan2(e.y - u.y, e.x - u.x)
+                    if s.get("operateType") == "T":
+                        ticks = 0
+                    elif s.get("cast_ms") is None or s.get("cast_ms", 0) <= 0:
+                        ticks = 1
+                    else:
+                        _tot_ms = float(s["cast_ms"])
+                        _fx_c = {fx.get("name") for fx in (s.get("effects") or []) if isinstance(fx, dict)}
+                        _phys_anim = (not s.get("isMagic", True)) and (
+                            s.get("category") in ("PhysicalDamage", "Blow", "HpDrain")
+                            or bool(_fx_c & {"PhysicalDamage", "FatalBlow", "Stun", "Bluff", "PhysicalMute", "Disarm"})
+                        )
+                        if _phys_anim:
+                            _cool_ms = float(s.get("cool_ms") or s.get("coolTime") or 650.0) * (float(getattr(u, "base_atk_spd", 500.0)) / max(float(getattr(u, "atk_spd", 500.0)), 100.0))
+                            _tot_ms += max(200.0, _cool_ms)
+                        ticks = max(1, round(_tot_ms / 100.0))
+                    u.cast_dur_ms = max(100.0, ticks * 100.0)
+                    if u.skills[act - 10].get("name") == "Shackle":
+                        u._last_shackle_try_t = self.t * DT
+                    u.cast = (act - 10, self.t * DT + ticks * 100.0)
+                    if self.t * DT < PREP_MS:
+                        u._prep_used.add(act - 10)
+        if (
+            self.t * DT >= PREP_MS
+            and getattr(u, "is_melee", getattr(u, "auto_range", 200) <= 80)
+            and u.cast is None
+            and getattr(u, "auto_attacking", False)
+            and getattr(u, "target", None) == "ENEMY"
+            and u.stun <= 0
+            and getattr(u, "sleep", 0.0) <= 0
+            and getattr(u, "anchor", 0.0) <= 0
+            and getattr(u, "paralyze", 0.0) <= 0
+            and u.root <= 0
+            and u.ud <= 0
+            and getattr(u, "atk_cd", 0.0) <= 0
+            and not (1 <= act <= 8)
+            and (u.dist(e) > u.auto_range or not u.los(e))
+        ):
+            _adx, _ady = e.x - u.x, e.y - u.y
+            _ad = math.hypot(_adx, _ady) or 1.0
+            u.facing = math.atan2(_ady, _adx)
+            u.x, u.y = move_vec(u.x, u.y, _adx / _ad, _ady / _ad, u.eff_speed() / 15.0, getattr(self, 'pillars', None))
         if u.pet_hp > 0 and u.alive and u.pet_patk > 0 and self.t * DT >= PREP_MS:
             pd = math.hypot(e.x - u.pet_x, e.y - u.pet_y) or 1.0
             if pd > 45.0:
@@ -681,10 +880,10 @@ class OlympArenaEnv(gym.Env):
             u.tp = 0.0
         if u.active_toggles:
             if u.mp / max(u.max_mp, 1.0) < 0.40:
-                # маны мало — выключаем всех тогглы и откатываем их статы (как при u.mp <= 0.0)
                 for name in list(u.active_toggles):
+                    if name in ("Transfer Pain", "Arcane Power"):
+                        continue
                     u.active_toggles.discard(name)
-                    if name == "Transfer Pain": u.tp = 0.0
                     for stat, op, val in u.toggle_mods.pop(name, []):
                         if op == "add":
                             cur = getattr(u, stat, 0.0)
@@ -692,11 +891,22 @@ class OlympArenaEnv(gym.Env):
                         elif op == "mul":
                             cur = getattr(u, stat, 1.0)
                             setattr(u, stat, cur / val if val != 0 else cur)
-            else:
-                for name in list(u.active_toggles):
-                    s = next((sk for sk in u.skills if sk.get("name") == name), None)
-                    mp_tick = max(0.05, float(s.get("mp") or 10.0) * 0.005)
-                    u.mp = max(0.0, u.mp - mp_tick)
+            for name in list(u.active_toggles):
+                s = next((sk for sk in u.skills if sk.get("name") == name), None)
+                mp_tick = max(0.05, float((s.get("mp") if s else None) or 10.0) * 0.005)
+                u.mp = max(0.0, u.mp - mp_tick)
+                if s is not None:
+                    for _tfx in (s.get("effects") or []):
+                        if isinstance(_tfx, dict) and _tfx.get("name") == "DamOverTime":
+                            _dot_p = float(_tfx.get("power") or s.get("power") or 50.0)
+                            u.hp = max(1.0, u.hp - _dot_p * (DT / 3000.0))
+                    if u.hp <= 1.0:
+                        u.active_toggles.discard(name)
+                        for stat, op, val in u.toggle_mods.pop(name, []):
+                            if op == "add":
+                                setattr(u, stat, getattr(u, stat, 0.0) - val)
+                            elif op == "mul" and val != 0:
+                                setattr(u, stat, getattr(u, stat, 1.0) / val)
             if u.mp <= 0.0:
                 # маны кончилась — автоматически выключаем все тогглы и откатываем их статы
                 for name in list(u.active_toggles):
@@ -896,7 +1106,10 @@ class OlympArenaEnv(gym.Env):
             # оба бойца полноценно шагают (_step_unit) с 0-й секунды: движение, скиллы, реген
             if a.alive:
                 self._step_unit(a, act, e)
-            e_act = self._script_ai(e, a) if not self.use_self_play else 0
+            if self.use_self_play and self.opp_model is not None:
+                e_act, _ = self.opp_model.predict(self._get_obs(e, a), action_masks=self.action_masks(e, a), deterministic=False)
+            else:
+                e_act = self._script_ai(e, a)
             if e.alive:
                 self._step_unit(e, e_act, a)
             if t_ms < 10000.0 and self.t >= self._next_draft_tick:
@@ -918,7 +1131,7 @@ class OlympArenaEnv(gym.Env):
                     self._next_draft_tick += DRAFT_TICK_INTERVAL
             # авто-призыв саммона в подготовке, если питомец мёртв
             for u in (a, e):
-                if u.alive and u.pet_hp <= 0.0:
+                if u.alive and u.pet_hp <= 0.0 and u.name not in ("Archmage", "Mystic Muse", "Storm Screamer"):
                     for i, s in enumerate(u.skills[:MAX_SK]):
                         if s.get("category") == "Summon" and s.get("summon") and u.cd[i] <= 0 and u.mp >= (s.get("mp") or 0):
                             u.mp = max(0.0, u.mp - float(s.get("mp") or 0))
@@ -935,17 +1148,27 @@ class OlympArenaEnv(gym.Env):
                 # ворота открываются — применяем все взятые у НПЦ баффы перед выходом на арену
                 self._apply_buffs(a)
                 self._apply_buffs(e)
+                for _uu in (a, e):
+                    if getattr(_uu, "target", None) in (None, "SELF"):
+                        _uu.target = "ENEMY"
+                        if getattr(_uu, "is_melee", getattr(_uu, "auto_range", 200) <= 80):
+                            _uu.auto_attacking = True
             return self._get_obs(a, e), reward, False, False, {"winner": None}
         ha, he = a.hp, e.hp
         ca, ce = a.cp, e.cp
+        prev_dmg_dealt_a = float(getattr(a, "damage_dealt", 0.0))
         prev_dist = a.dist(e)
-        if self.use_self_play:
+        if self.use_self_play and self.opp_model is not None:
             e_act, _ = self.opp_model.predict(self._get_obs(e, a), action_masks=self.action_masks(e, a), deterministic=False)
         else:
             e_act = self._script_ai(e, a)
         prev_pet = (a.pet_hp > 0)
+        prev_skills_a = getattr(a, "skills_used", 0)
+        prev_debuffs_e = len(getattr(e, "active_debuffs", {}) or {})
+        prev_e_cast = getattr(e, "cast", None)
         prev_ctrl = sum(1 for v in (e.stun, getattr(e, "sleep", 0), e.root, e.silence, e.fear, e.anchor, getattr(e, "paralyze", 0)) if v > 0)
         if a.alive: self._step_unit(a, int(action), e)
+        cast_interrupted = (prev_e_cast is not None and prev_e_cast[1] > (self.t + 1) * DT and getattr(e, "cast", None) is None)
         if e.alive: self._step_unit(e, int(e_act), a)
         if a.alive and e.alive:
             ddx, ddy = e.x - a.x, e.y - a.y
@@ -990,7 +1213,9 @@ class OlympArenaEnv(gym.Env):
                     and u.dist(tgt) <= u.auto_range
                     and u.los(tgt)):
                 u.facing = math.atan2(tgt.y - u.y, tgt.x - u.x)
-                dmg = 70.0 * u.p_atk / tgt.eff_p_def()
+                ss_boost = 2.0 if getattr(u, "archetype", "") not in ("MAGE_ROBE", "HEALER_ROBE", "SUMMONER_ROBE") else 1.0
+                _t_pdef = max(float(tgt.eff_p_def()), 1.0)
+                dmg = (76.0 * (u.p_atk * ss_boost)) / _t_pdef
                 hp_dmg = 0.0
                 if self._calc_hit_miss(u, tgt):
                     u.last_attacks.append("miss")
@@ -998,8 +1223,9 @@ class OlympArenaEnv(gym.Env):
                     shld = self._calc_shld_use(u, tgt)
                     is_crit = self._calc_crit(u, tgt)
                     if is_crit:
-                        dmg *= 2.0
+                        dmg = dmg * 2.0 * float(getattr(u, "crit_dmg_mult", 1.0)) + (float(getattr(u, "crit_dmg_add", 0.0)) * 77.0) / _t_pdef
                     if shld == 2:
+                        dmg = 1.0
                         u.last_attacks.append("perfect block -1")
                     elif shld == 1:
                         u.last_attacks.append(f"block -{int(dmg)}")
@@ -1008,8 +1234,6 @@ class OlympArenaEnv(gym.Env):
                     hp_dmg = self._hit(u, tgt, dmg)
                     u.damage_dealt += hp_dmg
                 u.last_attacks = u.last_attacks[-4:]
-                if hp_dmg > 0 and self._first_blood is None:
-                    self._first_blood = "agent" if u is a else "enemy"
                 full_cd = (1017500.0 if u.auto_range >= 800 else 500000.0) / max(u.atk_spd, 100.0)
                 u.auto_cd = full_cd
                 u.auto_cd_max = full_cd
@@ -1023,42 +1247,95 @@ class OlympArenaEnv(gym.Env):
         dmg_in = max(0.0, dmg_e)
         in_ratio = dmg_in / max(a.max_hp + a.max_cp, 1.0)
         if a.name in ("Cardinal", "Eva's Saint", "Shillien Saint", "Hierophant"):
-            k_def = 1.8
+            k_def = 2.0
         elif a.name in ("Archmage", "Soultaker", "Mystic Muse", "Storm Screamer", "Sagittarius", "Moonlight Sentinel", "Ghost Sentinel"):
-            k_def = 1.5
+            k_def = 1.8
+        elif getattr(a, 'is_melee', a.auto_range <= 80):
+            k_def = 0.0 if dist <= 40.0 else (1.0 if dist > 250.0 else 0.60)
         else:
-            k_def = 1.0
+            k_def = 1.4
         r -= k_def * in_ratio
         healed = max(0.0, a.hp - ha)
-        k_heal = 1.2 if a.name in ("Cardinal", "Eva's Saint", "Shillien Saint", "Hierophant") else 0.6
-        h_rew = min(k_heal * (healed / max(a.max_hp, 1.0)), max(0.0, 2.5 - self._heal_reward_total))
+        _is_healer = a.name in ("Cardinal", "Eva's Saint", "Shillien Saint", "Hierophant")
+        k_heal = 1.2 if _is_healer else 0.0
+        _heal_cap = 2.5 if _is_healer else 0.0
+        h_rew = min(k_heal * (healed / max(a.max_hp, 1.0)), max(0.0, _heal_cap - self._heal_reward_total))
         self._heal_reward_total += h_rew
         r += h_rew
         if not prev_pet and a.pet_hp > 0:
             r += 0.30
-        cur_ctrl = sum(1 for v in (e.stun, getattr(e, "sleep", 0), e.root, e.silence, e.fear, e.anchor, getattr(e, "paralyze", 0)) if v > 0)
-        if cur_ctrl > prev_ctrl:
-            r += 0.15 * (cur_ctrl - prev_ctrl)
+        if self.t * DT >= PREP_MS and a.name in ("Soultaker", "Arcana Lord", "Elemental Master", "Spectral Master") and a.pet_hp <= 0:
+            r -= 0.012
+        # ????????????? ??????? ?? ???????? ??????: ?????? ???? ???????? ?? ???????? ????????? ?????
+        # debuff reward disabled
+        if cast_interrupted:
+            r += 0.35
         term = not a.alive or not e.alive
         trunc = self.t >= MAX_STEPS
         # урон по врагу: за 100% пула CP+HP ровно +1.0
-        dmg_out = max(0.0, dmg_a)
+        dmg_out = max(0.0, float(getattr(a, "damage_dealt", 0.0)) - prev_dmg_dealt_a)
         out_ratio = dmg_out / max(e.max_hp + e.max_cp, 1.0)
-        r += 2.0 * out_ratio + 4.0 * (out_ratio ** 2)
-        if a.auto_range <= 80 and dmg_out > 0 and dist <= 120:
-            r += 0.03
-        # стимул для милишников сжимать дистанцию до автоатаки; ренждеры держат дистанцию без штрафа
-        if a.auto_range <= 80:
-            if not a.los(e) or dist > a.auto_range:
-                r += 0.025 * (prev_dist - dist) / 100.0
-                # лёгкий штраф за стойбу на дистанции без сближения
-                if dist > a.auto_range and dist >= prev_dist:
-                    r -= 0.003
+        if getattr(a, 'is_melee', a.auto_range <= 80) and dist <= 40.0:
+            r += 3.5 * out_ratio + 6.0 * (out_ratio ** 2)
+            if dmg_out > 0:
+                r += 0.18
+                if getattr(a, "skills_used", 0) > prev_skills_a:
+                    r += 0.30
         else:
-            if not a.los(e) or dist > a.best_atk_range():
+            r += 2.0 * out_ratio + 4.0 * (out_ratio ** 2)
+        # стимул для милишников сжимать дистанцию до автоатаки; ренждеры держат дистанцию без штрафа
+        if not getattr(self, "_target_enemy_rewarded", False) and a.target == "ENEMY":
+            r += 0.15
+            self._target_enemy_rewarded = True
+        has_los = a.los(e)
+        if getattr(a, 'is_melee', a.auto_range <= 80):
+            if a.target == "ENEMY" and getattr(a, "fear", 0.0) <= 0:
+                a.auto_attacking = True
+            if has_los and dist <= 65.0 and not getattr(self, "_melee_engage_rewarded", False):
+                r += 0.40
+                self._melee_engage_rewarded = True
+            if not has_los:
+                if prev_dist > dist:
+                    r += 0.015 * (prev_dist - dist) / 100.0
+            if dist <= 38.0:
+                self._melee_out_ticks = 0
+            elif dist > 38.0:
+                _act_i = int(action)
+                _chasing = False
+                _retreating = False
+                if 1 <= _act_i <= 8:
+                    _vx, _vy = DIRS[_act_i]
+                    _ddx, _ddy = e.x - a.x, e.y - a.y
+                    _ddl = math.hypot(_ddx, _ddy) or 1.0
+                    _dot = (_vx * _ddx + _vy * _ddy) / _ddl
+                    _chasing = (_dot > 0.2)
+                    _retreating = (_dot < -0.2)
+                if prev_dist <= 38.0 and _retreating:
+                    r -= 0.08
+                if prev_dist > dist:
+                    r += 0.045 * (prev_dist - dist) / 100.0
+                if getattr(a, "cast", None) is None and not _chasing:
+                    if _retreating:
+                        self._melee_out_ticks = getattr(self, "_melee_out_ticks", 0) + 1
+                        r -= 0.060 * max(0.0, dist - prev_dist) / 100.0 + 0.025 + min(0.040, 0.0008 * self._melee_out_ticks)
+                    elif _act_i == 0:
+                        self._melee_out_ticks = getattr(self, "_melee_out_ticks", 0) + 1
+                        r -= 0.004 + min(0.015, 0.0003 * self._melee_out_ticks)
+        else:
+            if not has_los:
+                if prev_dist > dist:
+                    r += 0.010 * (prev_dist - dist) / 100.0
+            elif dist > a.best_atk_range():
                 r += 0.012 * (prev_dist - dist) / 100.0
-                if dist > a.best_atk_range() and dist >= prev_dist:
+                if dist >= prev_dist:
                     r -= 0.002
+            elif getattr(e, "is_melee", getattr(e, "auto_range", 200) <= 80) and dist < 580.0 and getattr(a, "cast", None) is None:
+                if dist > prev_dist:
+                    r += 0.140 * (dist - prev_dist) / 100.0
+                elif dist <= 140.0:
+                    r -= 0.055
+                elif dist < 350.0:
+                    r -= 0.025
         # первый удар в бою: разово +0.5 тому, кто первым нанёс урон
         if dmg_a > 0 and self._first_blood is None:
             r += 0.5
@@ -1068,7 +1345,9 @@ class OlympArenaEnv(gym.Env):
         winner = None
         if not e.alive:
             # победа убийством
-            r += 10.0
+            _combat_steps = max(1.0, float(MAX_STEPS - int(PREP_MS / DT)))
+            _rem_frac = max(0.0, min(1.0, float(MAX_STEPS - self.t) / _combat_steps))
+            r += 10.0 + 15.0 * (_rem_frac ** 1.5)
             winner = "agent"
         elif not a.alive:
             # проигрыш / смерть (урон уже учтён выше)

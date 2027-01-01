@@ -20,15 +20,24 @@ def _resolve_power(power):
 
 
 
-def _stat_bonus(env, val):
-    """Базовый бонус характеристики (аналог BaseStat.*.calcBonus)."""
-    return 1.0 + 0.02 * (float(val) - 1.0)
+_STAT_CURVE = {
+    "STR": (1.036, -34.845),
+    "INT": (1.020, -31.375),
+    "CON": (1.030, -27.632),
+    "MEN": (1.010, 0.060),
+    "DEX": (1.009, -19.360),
+    "WIT": (1.050, -20.000),
+}
+
+def _stat_bonus(env, val, stat="STR"):
+    base, offset = _STAT_CURVE.get(str(stat).upper(), (1.036, -34.845))
+    return base ** (float(val) + offset)
 
 def _calc_crit(env, u, tgt, skill=None):
     """calcCrit(attacker, target, skill) — возврат True при крите."""
     if skill is not None:
         base_crit = float(skill.get("baseCritRate", 0) or 0)
-        rate = base_crit * 10.0 * env._stat_bonus(getattr(u, "str", 1))
+        rate = base_crit * 10.0 * env._stat_bonus(getattr(u, "str", 1), "STR")
     else:
         rate = float(getattr(u, "crit_rate", 0.0))
 
@@ -53,9 +62,9 @@ def _calc_atk_break(env, tgt, dmg):
         return False
 
     init += math.sqrt(13.0 * dmg)
-    init -= ((env._stat_bonus(getattr(tgt, "men", 1)) * 100.0) - 100.0)
+    init -= ((env._stat_bonus(getattr(tgt, "men", 1), "MEN") * 100.0) - 100.0)
 
-    rate = init  # calcStat(ATTACK_CANCEL, ...) без внешних модификаторов
+    rate = init + float(getattr(tgt, 'attack_cancel', 0.0))
     rate = max(1.0, min(99.0, rate))
     return env.rng.random() * 100.0 < rate
 
@@ -165,9 +174,9 @@ def _calc_skill_mastery(env, u, s):
         return False
     chance = 0.0
     if val == 1:
-        chance = env._stat_bonus(int(getattr(u, "str", 1)))
+        chance = env._stat_bonus(int(getattr(u, "str", 1)), "STR")
     elif val == 4:
-        chance = env._stat_bonus(int(getattr(u, "int", 1)))
+        chance = env._stat_bonus(int(getattr(u, "int", 1)), "INT")
     chance *= float(getattr(u, "skill_critical_probability", 1.0))
     return env.rng.random() * 100.0 < chance
 
@@ -239,22 +248,31 @@ def _calc_magic_success(env, u, tgt, s):
 def _calc_effect_success(env, u, tgt, s):
     if float(getattr(tgt, 'debuff_immunity', 0.0)) > 0:
         return 0.0
-    _pt = dict(getattr(tgt, 'passive_traits', {}) or {})
-    for _bk, _bv in (getattr(tgt, 'buff_traits', {}) or {}).items():
-        _pt[_bk] = _pt.get(_bk, 0.0) + float(_bv)
+    _pt = getattr(tgt, 'passive_traits', {}) or {}
+    _bt = getattr(tgt, 'buff_traits', {}) or {}
     _fx_set = {fx.get('name') for fx in (s.get('effects') or []) if isinstance(fx, dict)}
-    _trait_res = 0.0
+    _trait_keys = []
     if _fx_set & {'Root'}:
-        _trait_res = max(_trait_res, float(_pt.get('HOLD', 0.0)))
-    if _fx_set & {'Sleep'}:
-        _trait_res = max(_trait_res, float(_pt.get('SLEEP', 0.0)))
-    if _fx_set & {'Fear', 'Mute', 'Silence', 'Anchor', 'Confuse', 'Bluff', 'TargetCancel'}:
-        _trait_res = max(_trait_res, float(_pt.get('DERANGEMENT', 0.0)))
+        _trait_keys.append('HOLD')
+    if _fx_set & {'Sleep', 'Trance'}:
+        _trait_keys.append('SLEEP')
+    if _fx_set & {'Fear', 'RunAway', 'Mute', 'PhysicalMute', 'Silence', 'Anchor', 'Confuse', 'Bluff', 'TargetCancel'}:
+        _trait_keys.append('DERANGEMENT')
+    if _fx_set & {'Stun', 'Shock'}:
+        _trait_keys.append('SHOCK')
+    if _fx_set & {'Paralyze'}:
+        _trait_keys.append('PARALYZE')
     if _fx_set & {'Poison', 'DamOverTime'}:
-        _trait_res = max(_trait_res, float(_pt.get('POISON', 0.0)))
+        _trait_keys.append('POISON')
     if _fx_set & {'Bleed'}:
-        _trait_res = max(_trait_res, float(_pt.get('BLEED', 0.0)))
-    """calcEffectSuccess + calcLvlBonusMod — шанс прохождения дебаффа."""
+        _trait_keys.append('BLEED')
+    _trait_vuln = 1.0
+    for _tk in _trait_keys:
+        _v = (1.0 - float(_pt.get(_tk, 0.0)) / 100.0) * (1.0 - float(_bt.get(_tk, 0.0)) / 100.0)
+        _trait_vuln = min(_trait_vuln, _v)
+    if set(_trait_keys) & {'HOLD', 'SLEEP', 'DERANGEMENT'}:
+        _trait_vuln *= (1.0 - float(getattr(tgt, 'mentalRes', 0.0)) / 100.0)
+    _trait_vuln = max(0.05, min(2.0, _trait_vuln))
     activate_rate = env._skill_val(s, "activateRate", 0.0)
     if activate_rate == -1.0 or activate_rate > 99.0:
         return True
@@ -296,7 +314,7 @@ def _calc_effect_success(env, u, tgt, s):
     base_mod = (((((magic_level - float(getattr(tgt, "level", 76))) + 3.0) *
                   env._skill_val(s, "lvlBonusRate", 0.0)) + activate_rate) + 30.0) - target_base_stat
     element_mod = 1.0   # calcAttributeBonus — без атрибутов в арене
-    trait_mod = 1.0
+    trait_mod = _trait_vuln
     buff_debuff_mod = 1.0
     _t_buffs = getattr(tgt, "active_buffs", {}) or {}
     _t_togs = getattr(tgt, "active_toggles", set()) or set()
@@ -333,7 +351,7 @@ def _calc_shld_use(env, u, tgt, skill=None):
     if not getattr(tgt, "has_shield", False):
         return 0
 
-    shld_rate = float(getattr(tgt, "shield_rate", 0.0)) * env._stat_bonus(getattr(tgt, "dex", 1))
+    shld_rate = float(getattr(tgt, "shield_rate", 0.0)) * env._stat_bonus(getattr(tgt, "dex", 1), "DEX")
     if shld_rate <= 1e-6:
         return 0
 
@@ -354,32 +372,26 @@ def _calc_shld_use(env, u, tgt, skill=None):
 
 
 def _calc_regen(env, u, kind):
-    """Реген HP/MP/CP за один период 3000 мс по формулам Formulas.java (calcHpRegen/calcMpRegen/calcCpRegen)."""
-    lvl = u.level
-    # Упрощённые бонусы уровня и статов (CON/MEN/WIT) как в L2 Interlude
-    level_mod = 1.0 + max(0, lvl - 70) * 0.02
-    stat_bonus = 1.0 + max(0, lvl - 70) * 0.03  # CON/MEN/WIT бонус к регену
-
-    if kind == "hp":
-        base += float(getattr(u, 'reg_hp_add', 0.0))
-        init = u.base_hp_regen * level_mod * stat_bonus  # CON бонус
-    elif kind == "mp":
-        base += float(getattr(u, 'reg_mp_add', 0.0)) + (getattr(u, 'esprit_mp', 0.0) if getattr(u, '_moving', False) else getattr(u, 'clear_mind_mp', 0.0))
-        init = u.base_mp_regen * level_mod * stat_bonus  # MEN бонус
-    else:  # cp
-        init = u.base_cp_regen * level_mod * stat_bonus  # CON бонус
-
-    # Модификатор движения/состояния (аналог isSitting / isMoving / isRunning)
-    if u.sitting:
-        init *= 1.5  # сидение
-    elif not u._moving:
-        init *= 1.1  # стоянка на месте
+    kind = str(kind).lower()
+    lvl = getattr(u, 'level', 80)
+    level_mod = (lvl + 89.0) / 100.0
+    if kind == 'hp':
+        con = float(getattr(u, 'con', 35.0))
+        init = float(u.base_hp_regen) * level_mod * _stat_bonus(env, con, "CON")
+        init += float(getattr(u, 'reg_hp_add', 0.0))
+    elif kind == 'mp':
+        men = float(getattr(u, 'men', 35.0))
+        init = float(u.base_mp_regen) * level_mod * _stat_bonus(env, men, "MEN") * float(getattr(u, 'reg_mp_mult', 1.0))
+        init += float(getattr(u, 'reg_mp_add', 0.0)) + (getattr(u, 'esprit_mp', 0.0) if getattr(u, '_moving', False) else getattr(u, 'clear_mind_mp', 0.0))
     else:
-        init *= 0.7  # бег
-
-    # Relax бафф: ускоренная регенерация
-    if u.active_buffs.get("Relax", 0) > 0:
+        con = float(getattr(u, 'con', 35.0))
+        init = float(u.base_cp_regen) * level_mod * _stat_bonus(env, con, "CON")
+    if getattr(u, 'sitting', False):
+        init *= 1.5
+    elif not getattr(u, '_moving', False):
+        init *= 1.1
+    else:
+        init *= 0.7
+    if u.active_buffs.get('Relax', 0) > 0:
         init *= 2.0
-
     return max(1.0, init)
-

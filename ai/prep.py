@@ -115,7 +115,7 @@ def _tank_prep_allowed(u, e, name):
     if name in ("Ultimate Defense", "Vengeance", "Touch of Life", "Aura of Hate", "Aggression", "Sacrifice", "Relax"):
         return False
     if name == "Angelic Icon":
-        return u.name == "Phoenix Knight"
+        return False  # PK_PREP_ICON: ???????? ????????? ??? RL-???????? (??????? u.name == "Phoenix Knight")
     if name == "Deflect Arrow":
         return is_arch
     if name == "Shield of Revenge":
@@ -135,12 +135,40 @@ def _tank_prep_allowed(u, e, name):
     return True
 
 
+def _mage_prep_allowed(u, e, name):
+    ename = getattr(e, "name", "")
+    is_caster = ename in MAGE_CLASSES or ename in HEAL_CLASSES or ename in SUMMON_CLASSES or ename in HYBRID_ORC_CLASSES
+    is_phys = not is_caster
+    if name in ("Seed of Fire", "Seed of Water", "Seed of Wind", "Concentration"):
+        return True
+    if name in ("Blazing Skin", "Freezing Skin"):
+        return is_phys
+    if name == "Resist Aqua":
+        return ename in ("Mystic Muse", "Eva's Saint", "Elemental Master")
+    if name == "Mana Regeneration":
+        return u.name == "Mystic Muse"
+    if name == "Might":
+        return True
+    return False
+
+
 def choose_prep_action(u, e, mask, now, ret):
     # preparation phase: runs only before PREP_MS
     if now >= PREP_MS:
         return None
-    for i, _ in _summons(u, mask):
-        return ret(10 + i)
+    if u.name not in ("Archmage", "Mystic Muse", "Storm Screamer"):
+        for i, s in _summons(u, mask):
+            if u.name == "Soultaker" and str(s.get("name", "")) not in ("Summon Corrupted Man", "Summon Reanimated Man"):
+                continue
+            return ret(10 + i)
+    if u.name == "Soultaker" and getattr(u, "pet_hp", 0.0) > 0.0:
+        for i, s in enumerate(u.skills[:MAX_SK]):
+            if i in getattr(u, "_prep_used", set()):
+                continue
+            if str(s.get("name", "")) == "Servitor Wind Walk" and 10 + i < len(mask) and mask[10 + i]:
+                if u.target != "PET" and mask[TARGET_ACTION_OFFSET + 1]:
+                    return ret(TARGET_ACTION_OFFSET + 1)
+                return ret(10 + i)
     if u.target != "SELF" and mask[TARGET_ACTION_OFFSET + 0]:
         for i, s in enumerate(u.skills[:MAX_SK]):
             if i in getattr(u, "_prep_used", set()):
@@ -148,7 +176,9 @@ def choose_prep_action(u, e, mask, now, ret):
             if s.get("targetType") in ("ONE", "PARTY_MEMBER") and not is_heal(s) and can_toggle(s, u):
                 return ret(TARGET_ACTION_OFFSET + 0)
     for sa_nm in ("SA: Bless the Body", "SA: Mental Shield", "SA: Focus"):
-        for i, s in enumerate(u.skills):
+        if sa_nm in getattr(u, "active_buffs", {}):
+            continue
+        for i, s in enumerate(u.skills[:MAX_SK]):
             if 10 + i < len(mask) and mask[10 + i] and str(s.get("name", "")) == sa_nm:
                 return ret(10 + i)
     for i, s in enumerate(u.skills):
@@ -173,8 +203,13 @@ def choose_prep_action(u, e, mask, now, ret):
             and (u.name not in BARD_CLASSES or _bard_prep_allowed(u, e, str(s.get("name", ""))))
             and (u.name not in HEAL_CLASSES or _heal_prep_allowed(u, e, str(s.get("name", ""))))
             and (u.name not in DAGGER_CLASSES or _dagger_prep_allowed(u, e, str(s.get("name", ""))))
+            and (u.name not in MAGE_CLASSES or (s.get("operateType") != "T" and str(s.get("name", "")) != "Might" and _mage_prep_allowed(u, e, str(s.get("name", "")))))
             and str(s.get("name", "")) not in SAVE_NAMES
             and (str(s.get("name", "")) not in LIMIT_NAMES or now >= PREP_MS - 3000.0)
         ):
             return ret(10 + i)
+    if u.name in MAGE_CLASSES:
+        for i, s in enumerate(u.skills[:MAX_SK]):
+            if i not in getattr(u, "_prep_used", set()) and 10 + i < len(mask) and mask[10 + i] and str(s.get("name", "")) == "Might":
+                return ret(10 + i)
     return ret(0)
